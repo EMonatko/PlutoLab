@@ -78,7 +78,7 @@ public sealed class RequestHandler
                 if (!_session.Connected) return new(null, []);
                 var instrument = _session.Current;
                 var data = instrument.Data;                       // one frame for trace and marker
-                var snapshot = Ipc.Snapshot(instrument, data) with { Marker = _sa.ReadMarker(1, data) };
+                var snapshot = Ipc.Snapshot(instrument, data) with { Markers = _sa.ReadMarkers(data) };
                 return new(JsonSerializer.Serialize(snapshot), []);
             }
             if (line == "OFF") { if (_session.Connected) _session.Current.AllOff(); return new(null, []); }

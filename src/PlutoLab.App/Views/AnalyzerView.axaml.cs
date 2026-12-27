@@ -10,6 +10,8 @@ public partial class AnalyzerView : UserControl
     {
         InitializeComponent();
         Plot.Clicked += x => (DataContext as AnalyzerViewModel)?.PlaceMarker(x);
+        Plot.MarkerSelected += n => (DataContext as AnalyzerViewModel)?.Select(n);
+        Plot.MarkerDragged += (n, x) => (DataContext as AnalyzerViewModel)?.DragMarker(n, x);
         Plot.Stepped += d => (DataContext as AnalyzerViewModel)?.StepMarker(d);
         Export.Click += async (_, _) =>
         {

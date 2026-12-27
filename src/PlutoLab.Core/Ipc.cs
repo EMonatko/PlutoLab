@@ -6,12 +6,16 @@ using System.Text.Json;
 
 namespace PlutoLab.Core;
 
-/// <summary>A marker reading from the same frame as the trace. Delta: Hz and LevelDb are differences.</summary>
-public sealed record ViewMarker(double Hz, double LevelDb, bool Delta);
+/// <summary>
+/// A marker read from the same frame as the trace. Index is the displayed point; Hz is seconds in zero span.
+/// RefHz is set for a delta marker. A level is null where the trace has a gap.
+/// </summary>
+public sealed record ViewMarker(int Number, int Channel, int Index, double Hz, double? LevelDb, bool InView,
+    double? RefHz = null, int? RefIndex = null, double? RefLevelDb = null);
 public sealed record Snapshot(
     DeviceCaps Caps, bool Running, bool TxAllowed, string LastError, AnalyzerSettings Analyzer, AcquisitionInfo? Info,
     double[]? FrequencyHz, double?[][]? LevelsDb, int[] PeakIndex, bool Overload, double AgeSeconds, bool Calibrated,
-    double TxLoHz, double TxRateHz, GenChannel[] Channels, OutputState[] Outputs, SweepReport Sweep, ViewMarker? Marker = null);
+    double TxLoHz, double TxRateHz, GenChannel[] Channels, OutputState[] Outputs, SweepReport Sweep, ViewMarker[]? Markers = null);
 
 /// <summary>
 /// Local protocol (current user only; named pipe on Windows, Unix socket elsewhere). One request line:

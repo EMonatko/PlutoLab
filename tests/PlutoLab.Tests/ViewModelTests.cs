@@ -25,10 +25,10 @@ public class ViewModelTests
         Assert.StartsWith("SIMULATION", shell.Status);
         Assert.Contains("RF off", shell.Status);
         await shell.Analyzer.Actions.First(a => a.Label == "Single").Command.ExecuteAsync(null);
-        await shell.Analyzer.Actions.First(a => a.Label == "Peak search").Command.ExecuteAsync(null);
+        await shell.Analyzer.MarkerActions.First(a => a.Label == "Peak search").Command.ExecuteAsync(null);
         await shell.Refresh();
         var frame = shell.Analyzer.Frame!;
-        Assert.Equal(2_400_500_000, frame.MarkerX!.Value, 3000.0);
+        Assert.Equal(2_400_500_000, Assert.Single(frame.Markers).X, 3000.0);
         Assert.StartsWith("M1  2.400", shell.Analyzer.MarkerText);
     }
 

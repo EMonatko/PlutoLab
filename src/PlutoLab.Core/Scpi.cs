@@ -20,6 +20,7 @@ public sealed partial class ScpiSession
     private readonly Queue<string> _errors = new();
     private int _esr, _ese, _sre;
     private readonly List<int> _markers = [];
+    private readonly Dictionary<int, int> _markerTrace = [];      // marker -> RX channel (1-based), default 1
     private readonly Dictionary<int, double> _markerHz = [];
     private readonly Dictionary<int, double> _delta = [];
     private bool _continuous, _binary, _swap;

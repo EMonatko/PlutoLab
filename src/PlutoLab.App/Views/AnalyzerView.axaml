@@ -19,7 +19,40 @@
       </StackPanel>
     </ScrollViewer>
     <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
-      <TextBlock Text="{Binding MarkerText}" FontSize="16"/>
+      <WrapPanel>
+        <TextBlock Text="{Binding MarkerText}" FontSize="16" VerticalAlignment="Center" MinWidth="300" Margin="0,0,8,4"/>
+        <ItemsControl ItemsSource="{Binding MarkerActions}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ActionViewModel">
+              <Button Content="{Binding Label}" Command="{Binding Command}" FontSize="12" Margin="0,0,4,4"/>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ComboBox ItemsSource="{Binding ChannelNumbers}" SelectedItem="{Binding ActiveChannel}" FontSize="12" Margin="0,0,8,4"
+                  AutomationProperties.Name="Marker RX channel">
+          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding StringFormat='RX{0}'}"/></DataTemplate></ComboBox.ItemTemplate>
+        </ComboBox>
+        <CheckBox Content="Cursor lines" IsChecked="{Binding CursorLines}" FontSize="12"/>
+      </WrapPanel>
+      <ListBox ItemsSource="{Binding Markers}" SelectedItem="{Binding SelectedRow}" MaxHeight="124"
+               IsVisible="{Binding Markers.Count}" AutomationProperties.Name="Marker table">
+        <ListBox.Styles>
+          <Style Selector="ListBoxItem"><Setter Property="Padding" Value="6,0"/><Setter Property="MinHeight" Value="24"/></Style>
+        </ListBox.Styles>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:MarkerRowViewModel">
+            <Grid ColumnDefinitions="70,44,170,190,140,*">
+              <CheckBox IsChecked="{Binding IsShown}" Content="show" FontSize="11" MinHeight="0" MinWidth="0" Height="22"/>
+              <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" FontSize="12"/>
+              <TextBlock Grid.Column="2" Text="{Binding Trace}" VerticalAlignment="Center" FontSize="12"/>
+              <TextBlock Grid.Column="3" Text="{Binding Frequency}" VerticalAlignment="Center" FontSize="12"/>
+              <TextBlock Grid.Column="4" Text="{Binding Level}" VerticalAlignment="Center" FontSize="12"/>
+              <TextBlock Grid.Column="5" Text="{Binding Delta}" VerticalAlignment="Center" FontSize="12"/>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
       <TextBlock Text="{Binding Info}" FontSize="12" Foreground="#A5B6CA" TextWrapping="Wrap"/>
     </StackPanel>
     <v:SpectrumPlot x:Name="Plot" Frame="{Binding Frame}" MinHeight="240" AutomationProperties.Name="Spectrum"/>

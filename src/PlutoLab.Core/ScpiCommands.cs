@@ -11,7 +11,7 @@ public sealed partial class ScpiSession
         var list = new List<Command>
         {
             Cmd("*IDN", null, (_, _) => $"PlutoLab,{(_p == ScpiPersonality.Analyzer ? "PlutoSA" : "PlutoSG")},{_i.Caps.Serial},0.1"),
-            Cmd("*RST", (_, _) => { _i.Reset(); _markers.Clear(); _delta.Clear(); _continuous = _binary = false; return null; }, null),
+            Cmd("*RST", (_, _) => { _i.Reset(); _markers.Clear(); _markerHz.Clear(); _markerTrace.Clear(); _delta.Clear(); _continuous = _binary = false; return null; }, null),
             Cmd("*CLS", (_, _) => { _errors.Clear(); _esr = 0; return null; }, null),
             Cmd("*OPC", (_, _) => { _esr |= 1; return null; }, (_, _) => 1),     // commands are synchronous
             Cmd("*WAI", (_, _) => null, null),
@@ -43,13 +43,30 @@ public sealed partial class ScpiSession
         throw new ScpiError(-230, "Data stale");
     }
 
+    private static int Valid(int n) => n is >= 1 and <= 12 ? n : throw new ScpiError(-114, "Header suffix out of range");
+
+    /// <summary>Markers read the displayed points (the same data as TRACe:DATA), so they sit on the drawn trace.</summary>
+    private Spectrum? MarkerTrace(AnalyzerData data, int channel) =>
+        channel <= data.Traces.Length && data.Traces[channel - 1] is { Length: > 0 } full
+            ? Trace.Detect(full, _i.Analyzer.Points, _i.Analyzer.Detector) : null;
+
+    private int ChannelOf(int n) => _markerTrace.GetValueOrDefault(n, 1);
+
     private (Spectrum s, int k) Marker(int n)
     {
-        if (n is < 1 or > 12) throw new ScpiError(-114, "Header suffix out of range");
-        var s = SaData().Traces[0] ?? throw new ScpiError(-230, "No trace");
-        if (s.Length == 0) throw new ScpiError(-230, "No trace");
+        Valid(n);
+        var s = MarkerTrace(SaData(), ChannelOf(n)) ?? throw new ScpiError(-230, "No trace");
         if (!_markerHz.TryGetValue(n, out var hz)) _markerHz[n] = hz = s.FrequencyHz[Math.Max(0, Markers.Peak(s))];
         return (s, Markers.Nearest(s, hz));
+    }
+
+    private void SetMarkerState(int n, bool on)
+    {
+        Valid(n);
+        if (!on) { _markerHz.Remove(n); _delta.Remove(n); _markerTrace.Remove(n); return; }
+        if (_markerHz.ContainsKey(n)) return;
+        var s = MarkerTrace(SaData(), ChannelOf(n)) ?? throw new ScpiError(-230, "No trace");
+        _markerHz[n] = s.FrequencyHz[s.Length / 2];          // a new marker starts mid-screen
     }
 
     private void MoveMarker(int n, Func<Spectrum, int, int> pick)
@@ -67,17 +84,30 @@ public sealed partial class ScpiSession
         return db ?? 0;
     }
 
-    /// <summary>Marker n on a given frame, or null when it was never placed.</summary>
-    public ViewMarker? ReadMarker(int n, AnalyzerData? data)
+    /// <summary>Every placed marker, read from one frame.</summary>
+    public ViewMarker[] ReadMarkers(AnalyzerData? data)
     {
-        if (data?.Traces[0] is not { Length: > 0 } s || !_markerHz.TryGetValue(n, out var hz)) return null;
-        int k = Markers.Nearest(s, hz);
-        if (_delta.TryGetValue(n, out var reference))
+        if (data is null) return [];
+        var traces = new Dictionary<int, Spectrum?>();
+        var list = new List<ViewMarker>();
+        foreach (var (n, hz) in _markerHz.OrderBy(m => m.Key))
         {
-            int r = Markers.Nearest(s, reference);
-            return new(s.FrequencyHz[k] - reference, s.LevelDb(k) - s.LevelDb(r), true);
+            int channel = ChannelOf(n);
+            if (!traces.TryGetValue(channel, out var s)) traces[channel] = s = MarkerTrace(data, channel);
+            if (s is null) continue;
+            double? Level(int i)
+            {
+                var v = s.LevelDb(i) + CalOffset(channel - 1, s.FrequencyHz[i], out _);
+                return double.IsFinite(v) ? v : null;                // a gap has no level
+            }
+            double step = s.Length > 1 ? (s.FrequencyHz[^1] - s.FrequencyHz[0]) / (s.Length - 1) : 0;
+            int k = Markers.Nearest(s, hz);
+            bool inView = hz >= s.FrequencyHz[0] - step && hz <= s.FrequencyHz[^1] + step;
+            int? r = _delta.TryGetValue(n, out var reference) ? Markers.Nearest(s, reference) : null;
+            list.Add(new ViewMarker(n, channel, k, s.FrequencyHz[k], Level(k), inView,
+                r is null ? null : reference, r, r is { } ri ? Level(ri) : null));
         }
-        return new(s.FrequencyHz[k], s.LevelDb(k) + CalOffset(0, s.FrequencyHz[k], out var _cal), false);
+        return [.. list];
     }
 
     private byte[] TraceData(int channel)
@@ -132,7 +162,7 @@ public sealed partial class ScpiSession
         Cmd("CALCulate:MARKer#:Y", null, (n, _) =>
         {
             var (s, k) = Marker(n[0]);
-            double v = s.LevelDb(k) + CalOffset(0, s.FrequencyHz[k], out var _cal);
+            double v = s.LevelDb(k) + CalOffset(ChannelOf(n[0]) - 1, s.FrequencyHz[k], out var _cal);
             if (!_delta.TryGetValue(n[0], out var r)) return v;
             int rk = Markers.Nearest(s, r);
             return s.LevelDb(k) - s.LevelDb(rk);
@@ -143,12 +173,29 @@ public sealed partial class ScpiSession
             var (s, k) = Marker(n[0]);
             _delta.Remove(n[0]);
             if (mode == 1) _delta[n[0]] = s.FrequencyHz[k];
-            if (mode == 2) _markerHz.Remove(n[0]);
+            if (mode == 2) SetMarkerState(n[0], false);
             return null;
         }, null),
-        Cmd("CALCulate:MARKer#:CENTer", (n, _) => { var (s, k) = Marker(n[0]); Sa(x => x with { CenterHz = s.FrequencyHz[k] }); return null; }, null),
+        Cmd("CALCulate:MARKer#:CENTer", (n, _) =>
+        {
+            if (_i.Analyzer.SpanHz == 0) throw new ScpiError(-221, "In zero span the marker is a time, not a frequency");
+            var (s, k) = Marker(n[0]); Sa(x => x with { CenterHz = s.FrequencyHz[k] }); return null;
+        }, null),
         Cmd("CALCulate:MARKer#:RLEVel", (n, _) => { var (s, k) = Marker(n[0]); Sa(x => x with { RefLevelDb = Math.Ceiling(s.LevelDb(k)) }); return null; }, null),
-        Cmd("CALCulate:MARKer#:NOISe", null, (n, _) => { var (s, k) = Marker(n[0]); return s.PsdDb(k); }),
+        Cmd("CALCulate:MARKer#:NOISe", null, (n, _) =>
+        {
+            var (s, k) = Marker(n[0]);                      // noise density uses every FFT bin, not the displayed maximum
+            var full = SaData().Traces[ChannelOf(n[0]) - 1]!;
+            return full.PsdDb(Markers.Nearest(full, s.FrequencyHz[k]));
+        }),
+        Cmd("CALCulate:MARKer#:TRACe", (n, a) =>
+        {
+            var channel = Int(a);
+            if (channel < 1 || channel > _i.Caps.RxCount) throw new ScpiError(-114, "Trace not available");
+            _markerTrace[Valid(n[0])] = channel; return null;
+        }, (n, _) => ChannelOf(Valid(n[0]))),
+        Cmd("CALCulate:MARKer#:STATe", (n, a) => { SetMarkerState(n[0], Bool(a)); return null; }, (n, _) => _markerHz.ContainsKey(Valid(n[0]))),
+        Cmd("CALCulate:MARKer#:AOFF", (_, _) => { _markerHz.Clear(); _delta.Clear(); _markerTrace.Clear(); return null; }, null),
         Cmd("FORMat:[TRACe]:[DATA]", (_, a) => { _binary = a.Length switch { 1 => Choice(a, ("ASCii", false), ("REAL32", true)), 2 when a[1] == "32" => Choice(new[] { a[0] }, ("REAL", true)), _ => throw new ScpiError(-224, "Use ASC or REAL,32") }; return null; },
             (_, _) => _binary ? "REAL,32" : "ASC"),
         Cmd("FORMat:BORDer", (_, a) => { _swap = Choice(a, ("NORMal", false), ("SWAPped", true)); return null; }, (_, _) => _swap ? "SWAP" : "NORM"),

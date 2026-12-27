@@ -15,7 +15,7 @@ Stages: **NS** not started · **IP** in progress · **Impl** implemented · **Si
 | 04 | Spectrum engine | IP | ✓ | ✓ | part | – | – | `DSP.md` |
 | 05 | Analyzer screen | IP | part | part | part | – | – | Split view, gap/stale UI, `SA.md` |
 | 06 | Stitched and zero-span sweeps | IP | ✓ | ✓ | part | – | – | Interrupted-sweep test, docs |
-| 07 | Traces and markers | IP | part | ✓ | – | – | – | 12-marker table, trace math, presets |
+| 07 | Traces and markers | IP | part | ✓ | – | – | – | Trace math, presets; markers not tried on hardware |
 | A1 | Channel power, OBW, ACPR | IP | ✓ | ✓ | – | – | – | Results panel, doc |
 | A2 | CRR, IRR, harmonics, IMD | IP | ✓ | part | – | – | – | Harmonic/IMD tests, doc |
 | A3 | Dual-channel gain and phase | IP | part | ✓ | – | – | – | View, flatness, doc |
@@ -56,7 +56,7 @@ captures after off. Run through the libiio adapter by a one-off test program, no
 | Step | Title | State |
 | --- | --- | --- |
 | 1 | Engineering numeric input | Implemented, simulation tested ([note](steps/GUI-1.md)) |
-| 2 | Spectrum analyzer markers | Not started |
+| 2 | Spectrum analyzer markers | Implemented, simulation tested ([note](steps/GUI-2.md)) |
 | 3 | Display modes and waterfall | Not started |
 | 4 | Analyzer control organization | Not started |
 | 5 | Generator contextual controls | Not started |

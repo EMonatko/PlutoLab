@@ -47,8 +47,8 @@ public partial class App : Application
                 await shell.Connect();
                 if (shot is null) return;
                 await services.GetRequiredService<ConnectionService>().SendAsync("SA INIT:CONT ON");
-                await services.GetRequiredService<ConnectionService>().SendAsync("SA CALC:MARK1:MAX");
-                if (shell.SelectedView == 0) await shell.Analyzer.Actions[7].Command.ExecuteAsync(null);
+                foreach (var marker in new[] { "MARK1:MAX", "MARK2:TRAC 2", "MARK2:MAX:NEXT", "MARK3:STAT ON" })
+                    await services.GetRequiredService<ConnectionService>().SendAsync("SA CALC:" + marker);
                 DispatcherTimer.RunOnce(() => { window.Screenshot(shot); window.Close(); }, TimeSpan.FromSeconds(5));
             };
         }

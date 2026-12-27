@@ -80,7 +80,7 @@ public sealed partial class ChannelViewModel : ObservableObject
         double fs = double.Parse(parts[1], inv);
         var y = parts.Skip(2).Select(v => double.Parse(v, inv)).ToArray();
         var x = y.Select((_, k) => -fs / 2 + fs * k / y.Length).ToArray();
-        Preview = new PlotFrame(x, [y], 0, 10, "dBFS", false, null);
+        Preview = new PlotFrame(x, [y], 0, 10, "dBFS", false) { Channels = [_n] };
         Note = $"Calculated baseband preview, not a measurement · crest {parts[0]} dB · rate {Units.Hz(fs)} · absolute power not calibrated"
                + (s.TxAllowed ? "" : " · live TX disabled by host");
     }

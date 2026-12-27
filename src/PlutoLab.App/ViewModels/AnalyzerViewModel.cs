@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -7,7 +8,13 @@ using PlutoLab.Core;
 namespace PlutoLab.App.ViewModels;
 
 /// <summary>Plot data in the axis unit (Hz, or seconds in zero span). NaN is a gap.</summary>
-public sealed record PlotFrame(double[] X, double[][] Traces, double Top, double PerDiv, string Unit, bool TimeAxis, double? MarkerX);
+public sealed record PlotFrame(double[] X, double[][] Traces, double Top, double PerDiv, string Unit, bool TimeAxis)
+{
+    /// <summary>RX channel (1-based) of each trace, so colours stay with their channel.</summary>
+    public int[] Channels { get; init; } = [1];
+    public PlotMarker[] Markers { get; init; } = [];
+    public bool CursorLines { get; init; }
+}
 
 public sealed partial class AnalyzerViewModel : ObservableObject
 {
@@ -15,10 +22,17 @@ public sealed partial class AnalyzerViewModel : ObservableObject
     private readonly EngineeringInputViewModel _center, _span, _ref, _scale, _rbw, _vbw, _gain;
     private Snapshot? _last;
     private int _view;                          // 0 both, 1 RX1, 2 RX2
-    private bool _delta;
+    private readonly HashSet<int> _hidden = [];
+    private bool _refreshing;
+    private (int n, double x)? _drag;
+    private bool _dragging;
 
     [ObservableProperty] private PlotFrame? _frame;
     [ObservableProperty] private string _markerText = "M1 —";
+    [ObservableProperty] private MarkerRowViewModel? _selectedRow;
+    [ObservableProperty] private int _activeMarker = 1;
+    [ObservableProperty] private int _activeChannel = 1;
+    [ObservableProperty] private bool _cursorLines;
     [ObservableProperty] private string _info = "No data — press Run or Single";
 
     public AnalyzerViewModel(ConnectionService connection)
@@ -47,28 +61,135 @@ public sealed partial class AnalyzerViewModel : ObservableObject
             new("Clear / write", () => Sa("TRAC:TYPE WRIT")), new("Max hold", () => Sa("TRAC:TYPE MAXH")),
             new("Average", () => Sa("TRAC:TYPE AVER")),
             new("RX1 / RX2 / both", () => { _view = (_view + 1) % 3; return Task.CompletedTask; }),
+        ];
+        MarkerActions =
+        [
+            new("Add", AddMarker),
+            new("Delete", () => Marker("STAT OFF")),
+            new("All off", () => Sa("CALC:MARK:AOFF")),
             new("Peak search", () => Marker("MAX")), new("Next peak", () => Marker("MAX:NEXT")),
             new("◀ Peak", () => Marker("MAX:LEFT")), new("Peak ▶", () => Marker("MAX:RIGH")),
-            new("Delta on/off", async () => { _delta = !_delta; await Marker(_delta ? "MODE DELT" : "MODE POS"); }),
-            new("Marker → center", () => Marker("CENT")),
+            new("Delta on/off", () => Marker(Current?.RefHz is null ? "MODE DELT" : "MODE POS")),
+            new("→ Center", () => Marker("CENT")), new("→ Ref level", () => Marker("RLEV")),
         ];
     }
 
     public IReadOnlyList<EngineeringInputViewModel> Fields { get; }
     public IReadOnlyList<ActionViewModel> Actions { get; }
+    public IReadOnlyList<ActionViewModel> MarkerActions { get; }
+    public ObservableCollection<MarkerRowViewModel> Markers { get; } = [];
+    public ObservableCollection<int> ChannelNumbers { get; } = [1];
+    private ViewMarker? Current => _last?.Markers?.FirstOrDefault(m => m.Number == ActiveMarker);
 
     private static string N(double v) => v.ToString("0.############", CultureInfo.InvariantCulture);
     private Task Sa(string command) => _connection.SendAsync("SA " + command);
-    private Task Marker(string what) => Sa("CALC:MARK1:" + what);
+    private Task Marker(string what) => Sa($"CALC:MARK{ActiveMarker}:{what}");
 
-    public Task PlaceMarker(double hz) =>
-        _last?.Analyzer.SpanHz > 0 ? Marker(FormattableString.Invariant($"X {hz:0}HZ")) : Task.CompletedTask;
+    private async Task AddMarker()
+    {
+        var used = _last?.Markers?.Select(m => m.Number).ToHashSet() ?? [];
+        int free = Enumerable.Range(1, 12).FirstOrDefault(n => !used.Contains(n));
+        if (free == 0) { MarkerText = "All 12 markers are in use."; return; }
+        int channel = ActiveChannel;
+        ActiveMarker = free;
+        _hidden.Remove(free);
+        await Sa($"CALC:MARK{free}:TRAC {channel}");
+        await Sa($"CALC:MARK{free}:STAT ON");
+    }
 
-    /// <summary>Left/right step one displayed bin.</summary>
+    /// <summary>Moves the active marker to an axis position (Hz, or seconds in zero span).</summary>
+    public Task PlaceMarker(double x) => Marker("X " + N(x));
+
+    public void Select(int number) => ActiveMarker = number;
+
+    /// <summary>Sends only the newest position while dragging, one command at a time.</summary>
+    public async Task DragMarker(int number, double x)
+    {
+        _drag = (number, x);
+        if (_dragging) return;
+        _dragging = true;
+        try
+        {
+            while (_drag is { } d)
+            {
+                _drag = null;
+                await Sa($"CALC:MARK{d.n}:X {N(d.x)}");
+            }
+        }
+        finally { _dragging = false; }
+    }
+
+    /// <summary>Left/right step one displayed point.</summary>
     public Task StepMarker(int direction)
     {
-        if (Frame is not { MarkerX: { } x, X.Length: > 1 } f) return Task.CompletedTask;
-        return PlaceMarker(x + direction * (f.X[1] - f.X[0]));
+        if (Current is not { } m || Frame is not { X.Length: > 1 } f) return Task.CompletedTask;
+        return PlaceMarker(f.X[Math.Clamp(m.Index + direction, 0, f.X.Length - 1)]);
+    }
+
+    partial void OnSelectedRowChanged(MarkerRowViewModel? value)
+    {
+        if (!_refreshing && value is not null) ActiveMarker = value.Number;
+    }
+
+    partial void OnActiveChannelChanged(int value)
+    {
+        if (!_refreshing && value > 0 && Current is { } m && m.Channel != value) _ = Marker($"TRAC {value}");
+    }
+
+    private void Show(int number, bool shown) { if (shown) _hidden.Remove(number); else _hidden.Add(number); }
+
+    private void UpdateMarkers(Snapshot s, string unit)
+    {
+        var markers = s.Markers ?? [];
+        bool zeroSpan = s.Analyzer.SpanHz == 0;
+        string Position(double v) => zeroSpan ? $"{(v * 1000).ToString("0.###", CultureInfo.InvariantCulture)} ms" : Units.Hz(v);
+        string Db(double? v) => v?.ToString("0.00", CultureInfo.InvariantCulture) ?? "gap";
+        string Mode() => s.Analyzer.TraceMode switch { TraceMode.MaxHold => "Max hold", TraceMode.MinHold => "Min hold", TraceMode.Average => "Average", _ => "Clear/write" };
+
+        _refreshing = true;
+        while (ChannelNumbers.Count < s.Caps.RxCount) ChannelNumbers.Add(ChannelNumbers.Count + 1);
+        while (ChannelNumbers.Count > s.Caps.RxCount) ChannelNumbers.RemoveAt(ChannelNumbers.Count - 1);
+        for (int i = Markers.Count - 1; i >= 0; i--)
+            if (markers.All(m => m.Number != Markers[i].Number)) Markers.RemoveAt(i);
+        foreach (var m in markers)
+        {
+            var row = Markers.FirstOrDefault(r => r.Number == m.Number);
+            if (row is null)
+                Markers.Insert(Markers.Count(r => r.Number < m.Number), row = new MarkerRowViewModel(m.Number, Show) { IsShown = !_hidden.Contains(m.Number) });
+            row.Trace = $"RX{m.Channel} · {Mode()}" + (_view != 0 && _view != m.Channel && s.Caps.RxCount > 1 ? " (not displayed)" : "");
+            row.Frequency = Position(m.Hz) + (m.InView ? "" : " (off screen)");
+            row.Level = !m.InView ? "—" : $"{Db(m.LevelDb)} {unit}";
+            row.Delta = m.RefHz is { } r ? $"Δ {Position(m.Hz - r)}  {Db(m.LevelDb - m.RefLevelDb)} dB" : "";
+        }
+        SelectedRow = Markers.FirstOrDefault(r => r.Number == ActiveMarker);
+        if (Current is { } c && ChannelNumbers.Contains(c.Channel)) ActiveChannel = c.Channel;
+        if (ActiveChannel < 1 || ActiveChannel > s.Caps.RxCount) ActiveChannel = 1;
+        _refreshing = false;
+
+        var active = Markers.FirstOrDefault(r => r.Number == ActiveMarker);
+        MarkerText = active is null ? $"M{ActiveMarker} —"
+            : active.Delta.Length > 0 ? $"Δ{active.Name}  {active.Delta[2..]}"
+            : $"{active.Name}  {active.Frequency}   {active.Level}";
+    }
+
+    private PlotMarker[] PlotMarkers(Snapshot s, double[] x, double[][] traces, int[] channels, string unit)
+    {
+        var list = new List<PlotMarker>();
+        foreach (var m in s.Markers ?? [])
+        {
+            int t = Array.IndexOf(channels, m.Channel);
+            if (t < 0 || _hidden.Contains(m.Number)) continue;
+            void Add(int index, string label, bool reference)
+            {
+                if (index >= x.Length || !double.IsFinite(traces[t][index])) return;
+                list.Add(new PlotMarker(m.Number, m.Channel, x[index], traces[t][index], label, m.Number == ActiveMarker, reference));
+            }
+            var row = Markers.First(r => r.Number == m.Number);
+            if (m.RefIndex is { } ri) Add(ri, $"M{m.Number} ref", true);
+            if (m.InView)
+                Add(m.Index, $"M{m.Number} RX{m.Channel}  {row.Frequency}\n" + (row.Delta.Length > 0 ? row.Delta : row.Level), false);
+        }
+        return [.. list];
     }
 
     public void Update(Snapshot s)
@@ -87,19 +208,17 @@ public sealed partial class AnalyzerViewModel : ObservableObject
         _gain.Update(a.Gain1Db, InstrumentLimits.RxGain(s.Caps));
 
         string unit = s.Calibrated ? "dBm (cal)" : "dBFS";
-        double? marker = null;
-        if (s.Marker is { } m)
-        {
-            if (m.Delta) MarkerText = $"ΔM1  {Units.Hz(m.Hz)}   {m.LevelDb:0.00} dB";
-            else { marker = m.Hz; MarkerText = $"M1  {Units.Hz(m.Hz)}   {m.LevelDb:0.00} {unit}"; }
-        }
-        else MarkerText = "M1 —";
+        UpdateMarkers(s, s.Calibrated ? "dBm" : "dBFS");
 
         if (s.LevelsDb is { } levels && s.FrequencyHz is { } axis)
         {
-            var shown = levels.Where((_, c) => _view == 0 || _view == c + 1 || levels.Length == 1)
-                .Select(l => l.Select(v => v ?? double.NaN).ToArray()).ToArray();
-            Frame = new PlotFrame(axis, shown, a.RefLevelDb, a.DbPerDiv, unit, a.SpanHz == 0, marker);
+            var channels = Enumerable.Range(1, levels.Length).Where(c => _view == 0 || _view == c || levels.Length == 1).ToArray();
+            var shown = channels.Select(c => levels[c - 1].Select(v => v ?? double.NaN).ToArray()).ToArray();
+            Frame = new PlotFrame(axis, shown, a.RefLevelDb, a.DbPerDiv, unit, a.SpanHz == 0)
+            {
+                Channels = channels, CursorLines = CursorLines,
+                Markers = PlotMarkers(s, axis, shown, channels, s.Calibrated ? "dBm" : "dBFS"),
+            };
         }
         else Frame = null;
 
