@@ -67,6 +67,19 @@ public sealed partial class ScpiSession
         return db ?? 0;
     }
 
+    /// <summary>Marker n on a given frame, or null when it was never placed.</summary>
+    public ViewMarker? ReadMarker(int n, AnalyzerData? data)
+    {
+        if (data?.Traces[0] is not { Length: > 0 } s || !_markerHz.TryGetValue(n, out var hz)) return null;
+        int k = Markers.Nearest(s, hz);
+        if (_delta.TryGetValue(n, out var reference))
+        {
+            int r = Markers.Nearest(s, reference);
+            return new(s.FrequencyHz[k] - reference, s.LevelDb(k) - s.LevelDb(r), true);
+        }
+        return new(s.FrequencyHz[k], s.LevelDb(k) + CalOffset(0, s.FrequencyHz[k], out var _cal), false);
+    }
+
     private byte[] TraceData(int channel)
     {
         var data = SaData();
@@ -203,6 +216,12 @@ public sealed partial class ScpiSession
             if (!Kinds.Contains(k)) throw new ScpiError(-224, "Unknown waveform");
             _i.SetChannel(Ch(n[0]), g => g with { Kind = k }); return null;
         }, (n, _) => _i.Channels[Ch(n[0])].Kind),
+        Cmd("PLUTolab:SOURce#:PREView", null, (n, _) =>
+        {
+            var w = _i.Render(Ch(n[0]));
+            var s = Trace.Detect(Dsp.Compute(w.Iq.AsSpan(0, Math.Min(8192, w.Iq.Length)), w.SampleRateHz, 0, WindowKind.BlackmanHarris), 500, Detector.Peak);
+            return FormattableString.Invariant($"{w.CrestDb:F2},{w.SampleRateHz},") + string.Join(",", Enumerable.Range(0, s.Length).Select(k => Math.Round(s.LevelDb(k), 1).ToString(CultureInfo.InvariantCulture)));
+        }),
         Cmd("PLUTolab:TX:LO", (_, a) => { _i.SetTxLo(Num(a, "f")); return null; }, (_, _) => _i.TxLoHz),
         Cmd("PLUTolab:TX:SRATe", (_, a) => { _i.SetTxRate(Num(a, "f")); return null; }, (_, _) => _i.TxRateHz),
         Cmd("[SOURce#]:FREQuency:STARt", (_, a) => _listStart = Num(a, "f"), (_, _) => _listStart),

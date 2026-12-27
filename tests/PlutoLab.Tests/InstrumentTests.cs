@@ -139,32 +139,68 @@ public class InstrumentTests
     }
 
     [Fact]
-    public async Task TcpAndPipeServeTheSameInstrument()
+    public async Task ScpiLocalAndRemoteShareOneSession()
     {
-        var (i, _) = Make();
+        using var hardware = new HardwareSession();
+        hardware.Connect("sim");
         using var stop = new CancellationTokenSource();
-        var port = new TaskCompletionSource<int>();
-        var tcp = Ipc.ServeScpiAsync(i, ScpiPersonality.Analyzer, new IPEndPoint(IPAddress.Loopback, 0), stop.Token, port.SetResult);
+        var scpiPort = new TaskCompletionSource<int>();
+        var remotePort = new TaskCompletionSource<int>();
         var name = "plutolab-test-" + Guid.NewGuid().ToString("N")[..8];
-        var pipe = Ipc.ServeAsync(i, stop.Token, name);
+        var servers = new[]
+        {
+            Ipc.ServeScpiAsync(hardware, ScpiPersonality.Analyzer, new IPEndPoint(IPAddress.Loopback, 0), stop.Token, scpiPort.SetResult),
+            Ipc.ServeTcpAsync(hardware, new IPEndPoint(IPAddress.Loopback, 0), "correct-horse", stop.Token, remotePort.SetResult),
+            Ipc.ServeAsync(hardware, stop.Token, name),
+        };
 
         using var c = new TcpClient();
-        await c.ConnectAsync(IPAddress.Loopback, await port.Task);
+        await c.ConnectAsync(IPAddress.Loopback, await scpiPort.Task);
         var stream = c.GetStream();
         await stream.WriteAsync("FREQ:CE"u8.ToArray());                // fragmented on purpose
         await Task.Delay(20);
         await stream.WriteAsync("NT 2.4GHZ\nFREQ:CENT?\n"u8.ToArray());
-        var reader = new StreamReader(stream);
-        Assert.Equal("2400000000", await reader.ReadLineAsync());
+        Assert.Equal("2400000000", await new StreamReader(stream).ReadLineAsync());
 
-        await using var a = new InstrumentClient(name);
-        await using var b = new InstrumentClient(name);
-        await a.SendAsync("SA FREQ:SPAN 2MHZ;:INIT");
-        var snap = await b.SnapshotAsync();
-        Assert.Equal(2_000_000, snap.Analyzer.SpanHz);
+        await using var local = new LocalInstrumentClient(name);
+        await using var remote = new RemoteInstrumentClient("127.0.0.1", await remotePort.Task, "correct-horse");
+        await local.SendAsync("SA FREQ:SPAN 2MHZ;:INIT");
+        var snap = await remote.SnapshotAsync();
+        Assert.Equal(2_000_000, snap!.Analyzer.SpanHz);
         Assert.Equal(2, snap.LevelsDb!.Length);
-        Assert.NotEmpty((await a.SendAsync("SG FREQ:CENT 1GHZ")).Errors);
+        await remote.SendAsync("SG OUTP1 ON");
+        Assert.Equal(OutputState.On, (await local.SnapshotAsync())!.Outputs[0]);
+        await local.SendAsync("OFF");
+        Assert.Equal(OutputState.Off, (await remote.SnapshotAsync())!.Outputs[0]);
+
+        await using var intruder = new RemoteInstrumentClient("127.0.0.1", await remotePort.Task, "wrong-token");
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => intruder.SendAsync("SG OUTP1 ON"));
+        await using var anonymous = new RemoteInstrumentClient("127.0.0.1", await remotePort.Task, null);
+        Assert.NotEmpty((await anonymous.SendAsync("SG OUTP1 ON")).Errors);
+        Assert.Equal(OutputState.Off, hardware.Current.Outputs[0]);
+
         stop.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.WhenAll(tcp, pipe));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.WhenAll(servers));
     }
+
+    [Fact]
+    public async Task SessionSwitchDisarmsAndSimulatedClientNeverOpensHardware()
+    {
+        var opened = 0;
+        using var hardware = new HardwareSession(_ => { opened++; throw new IOException("no device"); });
+        Assert.Throws<InvalidOperationException>(() => hardware.Current);
+        hardware.Connect("sim").SetOutput(0, true);
+        Assert.Throws<IOException>(() => hardware.Connect("ip:10.0.0.1"));     // old session survives
+        Assert.Equal(OutputState.On, hardware.Current.Outputs[0]);
+        Assert.Equal(OutputState.Off, hardware.Connect("sim").Outputs[0]);
+        Assert.Throws<ArgumentException>(() => hardware.Connect("ftp:x"));
+        await using var sim = new SimulatedInstrumentClient();
+        Assert.NotEmpty((await sim.SendAsync("CONNECT ip:192.168.2.1")).Errors);
+        Assert.True((await sim.SnapshotAsync())!.Caps.Simulated);
+        Assert.Equal(1, opened);
+    }
+
+    [Fact]
+    public async Task NetworkListenerRefusesMissingToken()
+        => await Assert.ThrowsAsync<ArgumentException>(() => Ipc.ServeTcpAsync(new HardwareSession(), new IPEndPoint(IPAddress.Any, 0), null, default));
 }

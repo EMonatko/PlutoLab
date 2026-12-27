@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PlutoInstrument.Host/PlutoInstrument.Host.csproj" />
+    <Project Path="src/PlutoLab.App/PlutoLab.App.csproj" />
+    <Project Path="src/PlutoLab.Core/PlutoLab.Core.csproj" />
+    <Project Path="src/PlutoLab.Libiio/PlutoLab.Libiio.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PlutoLab.Tests/PlutoLab.Tests.csproj" />
+  </Folder>
+</Solution>

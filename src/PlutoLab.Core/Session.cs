@@ -1,0 +1,99 @@
+using System.Text;
+using System.Text.Json;
+
+namespace PlutoLab.Core;
+
+/// <summary>
+/// The one owner of the hardware connection. A device factory is injected so Core stays independent of libiio.
+/// Switching devices turns all output off and never restores it.
+/// </summary>
+public sealed class HardwareSession : IDisposable
+{
+    public const string Simulator = "sim";
+    private readonly Func<string, IPlutoDevice> _open;
+    private readonly bool _allowTx;
+    private readonly object _gate = new();
+    private Instrument? _current;
+
+    public HardwareSession(Func<string, IPlutoDevice>? open = null, bool allowTx = false)
+    {
+        _open = open ?? (uri => throw new IOException($"No hardware driver available for '{uri}'."));
+        _allowTx = allowTx;
+    }
+
+    public string Uri { get; private set; } = "";
+    public bool Connected { get { lock (_gate) return _current is not null; } }
+    public Instrument Current
+    {
+        get { lock (_gate) return _current ?? throw new InvalidOperationException("No device is connected."); }
+    }
+
+    public Instrument Connect(string uri)
+    {
+        uri = uri.Trim();
+        if (uri != Simulator && !uri.StartsWith("ip:") && !uri.StartsWith("usb:"))
+            throw new ArgumentException("Device must be 'sim', 'usb:...' or 'ip:address'.");
+        lock (_gate)
+        {
+            // Open the new device first: a failed connect leaves the old one untouched.
+            var device = uri == Simulator ? new SimulatedPluto(new SimOptions { LoopbackLossDb = 20 }) : _open(uri);
+            Disconnect();
+            Uri = uri;
+            return _current = new Instrument(device, _allowTx);
+        }
+    }
+
+    public void Disconnect()
+    {
+        lock (_gate)
+        {
+            _current?.Dispose();
+            _current = null;
+            Uri = "";
+        }
+    }
+
+    public void Dispose() => Disconnect();
+}
+
+/// <summary>One client's view of the session. Every transport (in-process, pipe, TCP) goes through this.</summary>
+public sealed class RequestHandler
+{
+    private readonly HardwareSession _session;
+    private readonly ScpiSession _sa, _sg;
+
+    public RequestHandler(HardwareSession session)
+    {
+        _session = session;
+        _sa = new ScpiSession(() => session.Current, ScpiPersonality.Analyzer);
+        _sg = new ScpiSession(() => session.Current, ScpiPersonality.Generator);
+    }
+
+    public Ipc.Reply Handle(string line)
+    {
+        try
+        {
+            if (line == "SNAP")
+            {
+                if (!_session.Connected) return new(null, []);
+                var instrument = _session.Current;
+                var data = instrument.Data;                       // one frame for trace and marker
+                var snapshot = Ipc.Snapshot(instrument, data) with { Marker = _sa.ReadMarker(1, data) };
+                return new(JsonSerializer.Serialize(snapshot), []);
+            }
+            if (line == "OFF") { if (_session.Connected) _session.Current.AllOff(); return new(null, []); }
+            if (line.StartsWith("CONNECT ", StringComparison.Ordinal)) { _session.Connect(line[8..]); return new(null, []); }
+            if (line == "DISCONNECT") { _session.Disconnect(); return new(null, []); }
+            if (line.Length > 3 && (line.StartsWith("SA ", StringComparison.Ordinal) || line.StartsWith("SG ", StringComparison.Ordinal)))
+            {
+                var scpi = line[1] == 'A' ? _sa : _sg;
+                var bytes = scpi.Execute(line[3..]);
+                var errors = new List<string>();
+                while (scpi.ErrorCount > 0) errors.Add(Encoding.ASCII.GetString(scpi.Execute("SYST:ERR?")!));
+                return new(bytes is null ? null : Encoding.Latin1.GetString(bytes), [.. errors]);
+            }
+            return new(null, ["-113,\"Undefined request\""]);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { return new(null, [$"-200,\"{e.Message.Replace('"', '\'')}\""]); }
+    }
+}

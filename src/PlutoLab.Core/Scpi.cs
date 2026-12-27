@@ -14,7 +14,8 @@ public sealed class ScpiError(int code, string message) : Exception(message)
 public sealed partial class ScpiSession
 {
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-    private readonly Instrument _i;
+    private readonly Func<Instrument> _source;
+    private Instrument _i => _source();
     private readonly ScpiPersonality _p;
     private readonly Queue<string> _errors = new();
     private int _esr, _ese, _sre;
@@ -27,9 +28,11 @@ public sealed partial class ScpiSession
     private int _listPoints = 11;
     private bool _listLog;
 
-    public ScpiSession(Instrument instrument, ScpiPersonality personality)
+    public ScpiSession(Instrument instrument, ScpiPersonality personality) : this(() => instrument, personality) { }
+
+    public ScpiSession(Func<Instrument> instrument, ScpiPersonality personality)
     {
-        _i = instrument;
+        _source = instrument;
         _p = personality;
         _commands = BuildCommands();
     }

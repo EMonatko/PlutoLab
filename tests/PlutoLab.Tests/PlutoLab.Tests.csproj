@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/PlutoLab.Core/PlutoLab.Core.csproj" />
     <ProjectReference Include="../../src/PlutoLab.Libiio/PlutoLab.Libiio.csproj" />
+    <ProjectReference Include="../../src/PlutoLab.App/PlutoLab.App.csproj" />
   </ItemGroup>
   <ItemGroup><Using Include="Xunit" /><Using Include="PlutoLab.Core" /><Using Include="System.Numerics" /></ItemGroup>
 </Project>

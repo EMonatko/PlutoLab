@@ -5,6 +5,9 @@ Two independent instrument windows share a local device owner. The default works
 
 ## 1 · Platform boundary
 
+> Superseded in part: the UI framework is now Avalonia in one application ([ADR 0001](adr/0001-avalonia-ui.md)).
+> Layout, colors and behaviour below still apply.
+
 | Layer | Implementation |
 | --- | --- |
 | PlutoSA and PlutoSG | Shared .NET MAUI XAML views per instrument, reusable controls and MVVM view models. Each instrument launches independently. |

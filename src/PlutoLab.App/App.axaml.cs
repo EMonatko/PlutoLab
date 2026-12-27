@@ -1,0 +1,57 @@
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
+using Microsoft.Extensions.DependencyInjection;
+using PlutoLab.App.Services;
+using PlutoLab.App.ViewModels;
+using PlutoLab.App.Views;
+
+namespace PlutoLab.App;
+
+public partial class App : Application
+{
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    public static ServiceProvider BuildServices() => new ServiceCollection()
+        .AddSingleton<IClientFactory, ClientFactory>()
+        .AddSingleton<ConnectionService>()
+        .AddSingleton<AnalyzerViewModel>()
+        .AddSingleton<GeneratorViewModel>()
+        .AddSingleton<ShellViewModel>()
+        .BuildServiceProvider();
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            var services = BuildServices();
+            var shell = services.GetRequiredService<ShellViewModel>();
+            var args = desktop.Args ?? [];
+            string? Arg(string name) { int i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+
+            var shot = Arg("--screenshot");
+            if (shot is null)                                   // evidence runs always use a clean simulation
+            {
+                shell.SettingsPath = AppSettings.DefaultPath;
+                shell.Load(AppSettings.Load(AppSettings.DefaultPath));
+            }
+            if (Enum.TryParse<ConnectionKind>(Arg("--connect"), true, out var kind)) shell.Kind = kind;
+            if (Arg("--view") == "sg") shell.SelectedView = 1;
+
+            var window = new MainWindow { DataContext = shell };
+            desktop.MainWindow = window;
+            desktop.ShutdownRequested += (_, _) => Task.Run(async () => await services.DisposeAsync()).Wait(3000);
+            window.Opened += async (_, _) =>
+            {
+                await shell.Connect();
+                if (shot is null) return;
+                await services.GetRequiredService<ConnectionService>().SendAsync("SA INIT:CONT ON");
+                await services.GetRequiredService<ConnectionService>().SendAsync("SA CALC:MARK1:MAX");
+                if (shell.SelectedView == 0) await shell.Analyzer.Actions[7].Command.ExecuteAsync(null);
+                DispatcherTimer.RunOnce(() => { window.Screenshot(shot); window.Close(); }, TimeSpan.FromSeconds(5));
+            };
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+}

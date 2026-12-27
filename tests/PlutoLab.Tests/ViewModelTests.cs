@@ -1,0 +1,117 @@
+using System.Globalization;
+using Microsoft.Extensions.DependencyInjection;
+using PlutoLab.App.Services;
+using PlutoLab.App.ViewModels;
+
+namespace PlutoLab.Tests;
+
+public class ViewModelTests
+{
+    private static async Task<(ServiceProvider, ShellViewModel)> Start()
+    {
+        var services = PlutoLab.App.App.BuildServices();
+        var shell = services.GetRequiredService<ShellViewModel>();
+        await shell.Connect();                                  // default is simulation
+        return (services, shell);
+    }
+
+    private static FieldViewModel Field(IEnumerable<FieldViewModel> fields, string start) => fields.First(f => f.Label.StartsWith(start));
+
+    [Fact]
+    public async Task StartsSimulatedWithOutputsOffAndShowsMarkerFromTheSameFrame()
+    {
+        var (services, shell) = await Start();
+        await using var _ = services;
+        Assert.StartsWith("SIMULATION", shell.Status);
+        Assert.Contains("RF off", shell.Status);
+        await shell.Analyzer.Actions.First(a => a.Label == "Single").Command.ExecuteAsync(null);
+        await shell.Analyzer.Actions.First(a => a.Label == "Peak search").Command.ExecuteAsync(null);
+        await shell.Refresh();
+        var frame = shell.Analyzer.Frame!;
+        Assert.Equal(2_400_500_000, frame.MarkerX!.Value, 3000.0);
+        Assert.StartsWith("M1  2.400", shell.Analyzer.MarkerText);
+    }
+
+    [Fact]
+    public async Task FieldsApplyOnCommandKeepErrorsAndIgnoreRefreshWhileEditing()
+    {
+        var (services, shell) = await Start();
+        await using var _ = services;
+        var span = Field(shell.Analyzer.Fields, "Span");
+        span.Text = "2 MHz";
+        await span.ApplyCommand.ExecuteAsync(null);
+        await shell.Refresh();
+        Assert.Equal("2 MHz", span.Text);
+
+        span.Text = "banana";
+        await span.ApplyCommand.ExecuteAsync(null);
+        Assert.NotEqual("", shell.Footer);
+        span.IsEditing = true;
+        span.Text = "3 M";
+        await shell.Refresh();
+        Assert.Equal("3 M", span.Text);
+        span.CancelCommand.Execute(null);
+        Assert.Equal("2 MHz", span.Text);
+    }
+
+    [Fact]
+    public async Task DecimalCommaLocaleIsAccepted()
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+        try
+        {
+            var (services, shell) = await Start();
+            await using var _ = services;
+            var center = Field(shell.Analyzer.Fields, "Center");
+            center.Text = "2,45 GHz";
+            await center.ApplyCommand.ExecuteAsync(null);
+            await shell.Refresh();
+            Assert.Equal("2.45 GHz", center.Text);
+        }
+        finally { CultureInfo.CurrentCulture = before; }
+    }
+
+    [Fact]
+    public async Task GeneratorEnableAndGlobalOff()
+    {
+        var (services, shell) = await Start();
+        await using var _ = services;
+        Assert.Equal(2, shell.Generator.Channels.Count);
+        var tx1 = shell.Generator.Channels[0];
+        Assert.Equal("OFF", tx1.State);
+        await tx1.ToggleCommand.ExecuteAsync(null);
+        await shell.Refresh();
+        Assert.Equal("ON", tx1.State);
+        Assert.NotNull(tx1.Preview);
+        await shell.AllOffCommand.ExecuteAsync(null);
+        await shell.Refresh();
+        Assert.Equal("OFF", tx1.State);
+        Assert.Equal("All RF off.", shell.Footer);
+    }
+
+    [Fact]
+    public async Task UnreachableHostIsReportedAsUnknownNotOff()
+    {
+        var services = PlutoLab.App.App.BuildServices();
+        await using var _ = services;
+        var shell = services.GetRequiredService<ShellViewModel>();
+        (shell.Kind, shell.Port) = (ConnectionKind.Remote, 1);
+        await shell.Connect();
+        Assert.Contains("unknown", shell.Status);
+        await shell.AllOffCommand.ExecuteAsync(null);
+        Assert.StartsWith("ALL RF OFF NOT CONFIRMED", shell.Footer);
+    }
+
+    [Fact]
+    public void SettingsNeverHoldRfStateOrToken()
+    {
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "s.json");
+        new AppSettings(1, ConnectionKind.Remote, "10.0.0.2", 5027, "usb:").Save(path);
+        Assert.Equal("10.0.0.2", AppSettings.Load(path).Address);
+        Assert.DoesNotContain("oken", File.ReadAllText(path));
+        File.WriteAllText(path, "garbage");
+        Assert.Equal(ConnectionKind.Simulated, AppSettings.Load(path).Kind);
+        Directory.Delete(Path.GetDirectoryName(path)!, true);
+    }
+}

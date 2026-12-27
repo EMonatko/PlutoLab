@@ -1,0 +1,31 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:PlutoLab.App.ViewModels" xmlns:v="using:PlutoLab.App.Views"
+        x:Class="PlutoLab.App.Views.MainWindow" x:DataType="vm:ShellViewModel"
+        Title="PlutoLab" Width="1440" Height="900" MinWidth="800" MinHeight="600" Background="#0B111B">
+  <Window.KeyBindings>
+    <KeyBinding Gesture="F12" Command="{Binding AllOffCommand}"/>
+  </Window.KeyBindings>
+  <DockPanel Margin="8">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto">
+      <StackPanel>
+        <TextBlock Text="{Binding Status}" FontSize="16" Foreground="#FFD180" TextWrapping="Wrap"/>
+        <WrapPanel>
+          <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="130" Margin="0,4,6,4" AutomationProperties.Name="Connection type"/>
+          <TextBox Text="{Binding Address}" Width="150" Margin="0,4,6,4" PlaceholderText="Remote host" AutomationProperties.Name="Remote host address"/>
+          <NumericUpDown Value="{Binding Port}" Width="120" Margin="0,4,6,4" Minimum="1" Maximum="65535" FormatString="0" AutomationProperties.Name="Remote port"/>
+          <TextBox Text="{Binding Token}" PasswordChar="•" Width="140" Margin="0,4,6,4" PlaceholderText="Token" AutomationProperties.Name="Remote token"/>
+          <Button Content="Connect" Command="{Binding ConnectCommand}" Margin="0,4,18,4"/>
+          <TextBox Text="{Binding DeviceUri}" Width="180" Margin="0,4,6,4" PlaceholderText="sim, usb: or ip:address" AutomationProperties.Name="Device address"/>
+          <Button Content="Open device on host" Command="{Binding OpenDeviceCommand}" Margin="0,4"/>
+        </WrapPanel>
+      </StackPanel>
+      <Button Grid.Column="1" Content="ALL RF OFF (F12)" Command="{Binding AllOffCommand}" Background="#FF7887" Foreground="#0B111B"
+              FontSize="18" FontWeight="Bold" VerticalAlignment="Top" Padding="16,10"/>
+    </Grid>
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding Footer}" FontSize="12" Foreground="#FFD180" TextWrapping="Wrap"/>
+    <TabControl SelectedIndex="{Binding SelectedView}">
+      <TabItem Header="Spectrum Analyzer"><v:AnalyzerView DataContext="{Binding Analyzer}"/></TabItem>
+      <TabItem Header="Signal Generator"><v:GeneratorView DataContext="{Binding Generator}"/></TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>
