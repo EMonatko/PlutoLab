@@ -2,7 +2,7 @@
              xmlns:vm="using:PlutoLab.App.ViewModels" xmlns:v="using:PlutoLab.App.Views"
              x:Class="PlutoLab.App.Views.GeneratorView" x:DataType="vm:GeneratorViewModel">
   <DockPanel Margin="0,8">
-    <v:FieldView DockPanel.Dock="Top" HorizontalAlignment="Left" DataContext="{Binding Lo}"/>
+    <v:EngineeringNumericInput DockPanel.Dock="Top" HorizontalAlignment="Left" DataContext="{Binding Lo}"/>
     <ScrollViewer>
       <ItemsControl ItemsSource="{Binding Channels}">
         <ItemsControl.ItemTemplate>
@@ -17,7 +17,7 @@
                 </StackPanel>
                 <ItemsControl ItemsSource="{Binding Fields}">
                   <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:FieldViewModel"><v:FieldView/></DataTemplate></ItemsControl.ItemTemplate>
+                  <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:EngineeringInputViewModel"><v:EngineeringNumericInput/></DataTemplate></ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <TextBlock Text="{Binding Note}" FontSize="12" Foreground="#A5B6CA" TextWrapping="Wrap"/>
                 <v:SpectrumPlot Frame="{Binding Preview}" Height="220"/>

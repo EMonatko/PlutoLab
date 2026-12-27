@@ -21,7 +21,8 @@ public sealed unsafe class LibiioPluto : IPlutoDevice
     private bool _txTouched, _disposed, _gainModeChanged;
     private readonly string _initialGainMode;
 
-    public DeviceCaps Caps { get; }
+    /// <summary>The gain range follows the tuned band, so it is refreshed after every retune.</summary>
+    public DeviceCaps Caps { get; private set; }
     public string Uri { get; }
 
     public LibiioPluto(string uri = "ip:192.168.2.1")
@@ -67,13 +68,18 @@ public sealed unsafe class LibiioPluto : IPlutoDevice
     {
         lock (_gate)
         {
-            DeviceRules.Validate(Caps, r);
+            DeviceRules.Validate(Caps with { GainMinDb = double.MinValue, GainMaxDb = double.MaxValue }, r);
             r = r with { SampleRateHz = Math.Round(r.SampleRateHz), BandwidthHz = Math.Round(r.BandwidthHz), LoHz = Math.Round(r.LoHz) };
             var v0 = Phy("voltage0", false);
             _rx = ReadRx();                                   // compare against the device, not a cached value
             DropRxBuffer();                                   // never hand out pre-retune samples
             if (r.SampleRateHz != _rx.SampleRateHz) Write(v0, "sampling_frequency", r.SampleRateHz);
             if (r.BandwidthHz != _rx.BandwidthHz) Write(v0, "rf_bandwidth", r.BandwidthHz);
+            // Tune before setting gain: what the device accepts depends on the LO band.
+            Write(Phy("altvoltage0", true), "frequency", Math.Round(r.LoHz));
+            var gain = Available(v0, "hardwaregain_available", Caps.GainMinDb, Caps.GainMaxDb);
+            Caps = Caps with { GainMinDb = gain.min, GainMaxDb = gain.max };
+            DeviceRules.Validate(Caps, r);
             Write(v0, "gain_control_mode", "manual");
             _gainModeChanged = true;
             Write(v0, "hardwaregain", r.Gain1Db);
@@ -83,7 +89,6 @@ public sealed unsafe class LibiioPluto : IPlutoDevice
                 Write(v1, "gain_control_mode", "manual");
                 Write(v1, "hardwaregain", r.Gain2Db);
             }
-            Write(Phy("altvoltage0", true), "frequency", Math.Round(r.LoHz));
             _revision++;
             return _rx = ReadRx();
         }

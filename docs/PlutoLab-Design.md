@@ -33,7 +33,7 @@ Design at 1440 × 900 logical pixels. At 1024 × 700 collapse the right settings
 
 Use background #0B111B, raised panels #152235, plot #050B10, text #E5EFF9, secondary text #A5B6CA and grid #294154. Use RX1 yellow #FFE05A and RX2 cyan #43C8FF with distinct line styles and channel labels. Use amber #FFD180 for warnings, red #FF7887 for overload or faults. Show states in text as well as color. Use system fonts, tabular digits, 14 px control labels, 28–36 px readouts, an 8 px spacing grid and visible keyboard focus.
 
-A click or Enter opens a numeric editor. Show the current unit and device limits. Apply only after unit selection or Enter. Escape cancels. Keep invalid entries editable and explain the constraint. Honor locale in the GUI and invariant numeric formats in SCPI. A keyboard shortcut must never arm RF.
+Every numeric parameter is an `EngineeringNumericInput`: value box, unit selector, step buttons and visible limits. Typed values apply only on Enter; Escape reverts. Step buttons, arrow keys and the wheel (focused box only) apply at once. A zero with a special meaning is a named selector (Auto, Off, Zero span), never a typed 0. Keep invalid entries editable and explain the constraint. Honor locale in the GUI and invariant numeric formats in SCPI. A keyboard shortcut must never arm RF.
 
 ## 3 · PlutoSA front panel
 

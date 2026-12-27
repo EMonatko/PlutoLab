@@ -193,7 +193,12 @@ public sealed class Instrument : IDisposable
     private RxConfig? _applied, _requested;
     private RxConfig Apply(RxConfig want)
     {
-        if (_applied is null || _requested != want) { _applied = _dev.ConfigureRx(want); _requested = want; }
+        if (_applied is null || _requested != want)
+        {
+            _applied = null;                        // a failed attempt may have changed the device part way
+            _applied = _dev.ConfigureRx(want);
+            _requested = want;
+        }
         return _applied;
     }
 

@@ -12,7 +12,7 @@ public sealed record PlotFrame(double[] X, double[][] Traces, double Top, double
 public sealed partial class AnalyzerViewModel : ObservableObject
 {
     private readonly ConnectionService _connection;
-    private readonly FieldViewModel _center, _span, _ref, _scale, _rbw, _vbw, _gain;
+    private readonly EngineeringInputViewModel _center, _span, _ref, _scale, _rbw, _vbw, _gain;
     private Snapshot? _last;
     private int _view;                          // 0 both, 1 RX1, 2 RX2
     private bool _delta;
@@ -24,17 +24,22 @@ public sealed partial class AnalyzerViewModel : ObservableObject
     public AnalyzerViewModel(ConnectionService connection)
     {
         _connection = connection;
-        _center = new("Center", v => Sa($"FREQ:CENT {v}"));
-        _span = new("Span (0 = zero span)", v => Sa($"FREQ:SPAN {v}"));
-        _ref = new("Reference level", v => Sa($"DISP:WIND:TRAC:Y:RLEV {v}"));
-        _scale = new("dB / div", v => Sa($"DISP:WIND:TRAC:Y:PDIV {v}"));
-        _rbw = new("RBW (0 = auto)", v => Sa($"BAND {v}"));
-        _vbw = new("VBW (0 = off)", v => Sa($"BAND:VID {v}"));
-        _gain = new("RX gain (dB)", async v =>
-        {
-            await Sa($"INP1:GAIN {v}");
-            if (_last?.Caps.RxCount > 1) await Sa($"INP2:GAIN {v}");
-        });
+        _center = new("Center", "Middle of the displayed frequency range.", Quantity.Frequency, v => Sa($"FREQ:CENT {N(v)}"));
+        _span = new("Span", "Width of the displayed range. Zero span shows level against time at the center frequency.",
+            Quantity.Frequency, v => Sa($"FREQ:SPAN {N(v)}"), "Zero span") { ManualDefault = 4e6 };
+        _ref = new("Reference level", "Level at the top of the graph (display only; it does not change the receiver).",
+            Quantity.Dbfs, v => Sa($"DISP:WIND:TRAC:Y:RLEV {N(v)}"));
+        _scale = new("Scale per division", "Vertical size of one graph division.", Quantity.Decibel, v => Sa($"DISP:WIND:TRAC:Y:PDIV {N(v)}"));
+        _rbw = new("RBW", "Resolution bandwidth. Auto uses span / 1000. The actual value depends on the FFT size.",
+            Quantity.Frequency, v => Sa($"BAND {N(v)}"), "Auto");
+        _vbw = new("VBW", "Video bandwidth: smooths the trace between acquisitions.", Quantity.Frequency, v => Sa($"BAND:VID {N(v)}"), "Off")
+            { ManualDefault = 1e3 };
+        _gain = new("RX gain", "Manual receiver gain, applied to every RX channel. The range depends on the frequency band.",
+            Quantity.Decibel, async v =>
+            {
+                await Sa($"INP1:GAIN {N(v)}");
+                if (_last?.Caps.RxCount > 1) await Sa($"INP2:GAIN {N(v)}");
+            });
         Fields = [_center, _span, _ref, _scale, _rbw, _vbw, _gain];
         Actions =
         [
@@ -49,9 +54,10 @@ public sealed partial class AnalyzerViewModel : ObservableObject
         ];
     }
 
-    public IReadOnlyList<FieldViewModel> Fields { get; }
+    public IReadOnlyList<EngineeringInputViewModel> Fields { get; }
     public IReadOnlyList<ActionViewModel> Actions { get; }
 
+    private static string N(double v) => v.ToString("0.############", CultureInfo.InvariantCulture);
     private Task Sa(string command) => _connection.SendAsync("SA " + command);
     private Task Marker(string what) => Sa("CALC:MARK1:" + what);
 
@@ -69,13 +75,16 @@ public sealed partial class AnalyzerViewModel : ObservableObject
     {
         _last = s;
         var a = s.Analyzer;
-        _center.Update(Units.Hz(a.CenterHz));
-        _span.Update(a.SpanHz == 0 ? "0" : Units.Hz(a.SpanHz));
-        _ref.Update(Units.Number(a.RefLevelDb));
-        _scale.Update(Units.Number(a.DbPerDiv));
-        _rbw.Update(a.RbwHz == 0 ? "0" : Units.Hz(a.RbwHz));
-        _vbw.Update(a.VbwHz == 0 ? "0" : Units.Hz(a.VbwHz));
-        _gain.Update(Units.Number(a.Gain1Db));
+        var info = s.Info;
+        _center.Update(a.CenterHz, InstrumentLimits.Center(s.Caps, a.SpanHz));
+        _span.Update(a.SpanHz, InstrumentLimits.Span(s.Caps, a.SpanHz));
+        _ref.Update(a.RefLevelDb, InstrumentLimits.RefLevel(a.DbPerDiv));
+        _scale.Update(a.DbPerDiv, InstrumentLimits.Scale());
+        _rbw.ManualDefault = info?.EnbwHz ?? 1e3;
+        _rbw.Update(a.RbwHz, InstrumentLimits.Rbw(info?.SampleRateHz, info?.Swept ?? false, a.RbwHz),
+            info is null ? "" : "Actual " + Units.Hz(info.EnbwHz));
+        _vbw.Update(a.VbwHz, InstrumentLimits.Vbw(a.VbwHz));
+        _gain.Update(a.Gain1Db, InstrumentLimits.RxGain(s.Caps));
 
         string unit = s.Calibrated ? "dBm (cal)" : "dBFS";
         double? marker = null;

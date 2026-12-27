@@ -15,7 +15,7 @@ public class ViewModelTests
         return (services, shell);
     }
 
-    private static FieldViewModel Field(IEnumerable<FieldViewModel> fields, string start) => fields.First(f => f.Label.StartsWith(start));
+    private static EngineeringInputViewModel Field(IEnumerable<EngineeringInputViewModel> fields, string start) => fields.First(f => f.Label.StartsWith(start));
 
     [Fact]
     public async Task StartsSimulatedWithOutputsOffAndShowsMarkerFromTheSameFrame()
@@ -37,21 +37,47 @@ public class ViewModelTests
     {
         var (services, shell) = await Start();
         await using var _ = services;
+        await shell.Refresh();
         var span = Field(shell.Analyzer.Fields, "Span");
         span.Text = "2 MHz";
         await span.ApplyCommand.ExecuteAsync(null);
         await shell.Refresh();
-        Assert.Equal("2 MHz", span.Text);
+        Assert.Equal(("2", "MHz"), (span.Text, span.SelectedUnit));
 
         span.Text = "banana";
         await span.ApplyCommand.ExecuteAsync(null);
-        Assert.NotEqual("", shell.Footer);
-        span.IsEditing = true;
-        span.Text = "3 M";
+        Assert.True(span.HasError);
+        span.Text = "9 GHz";
+        await span.ApplyCommand.ExecuteAsync(null);
+        Assert.StartsWith("Outside", span.Status);
         await shell.Refresh();
-        Assert.Equal("3 M", span.Text);
+        Assert.Equal(2e6, span.Value);                           // nothing invalid reached the host
+        Assert.Equal("9 GHz", span.Text);                        // and the typed request is still visible
         span.CancelCommand.Execute(null);
-        Assert.Equal("2 MHz", span.Text);
+        Assert.Equal("2", span.Text);
+    }
+
+    [Fact]
+    public async Task UnitChangeConvertsAndStepsAndAutoReachTheHost()
+    {
+        var (services, shell) = await Start();
+        await using var _ = services;
+        await shell.Refresh();
+        var center = Field(shell.Analyzer.Fields, "Center");
+        center.SelectedUnit = "MHz";
+        Assert.Equal("2401", center.Text);
+        await center.IncrementCommand.ExecuteAsync(null);       // span / 10
+        await shell.Refresh();
+        Assert.Equal(2_401_400_000, center.Value);
+
+        var rbw = Field(shell.Analyzer.Fields, "RBW");
+        Assert.True(rbw.IsAuto);
+        rbw.IsAuto = false;
+        await shell.Refresh();
+        Assert.True(rbw.Value > 0);
+        rbw.IsAuto = true;
+        await shell.Refresh();
+        Assert.Equal(0, rbw.Value);
     }
 
     [Fact]
@@ -63,11 +89,13 @@ public class ViewModelTests
         {
             var (services, shell) = await Start();
             await using var _ = services;
+            await shell.Refresh();
             var center = Field(shell.Analyzer.Fields, "Center");
             center.Text = "2,45 GHz";
             await center.ApplyCommand.ExecuteAsync(null);
             await shell.Refresh();
-            Assert.Equal("2.45 GHz", center.Text);
+            Assert.Equal(2.45e9, center.Value);
+            Assert.Equal("2.45", center.Text);
         }
         finally { CultureInfo.CurrentCulture = before; }
     }

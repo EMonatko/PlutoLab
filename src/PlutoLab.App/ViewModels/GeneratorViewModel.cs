@@ -14,7 +14,7 @@ public sealed partial class ChannelViewModel : ObservableObject
 
     private readonly ConnectionService _connection;
     private readonly int _n;
-    private readonly FieldViewModel _frequency, _offset, _amplitude, _atten, _phase, _spacing;
+    private readonly EngineeringInputViewModel _frequency, _offset, _amplitude, _atten, _phase, _spacing;
     private string _key = "";
     private bool _updating;
 
@@ -28,20 +28,26 @@ public sealed partial class ChannelViewModel : ObservableObject
     public ChannelViewModel(ConnectionService connection, int n)
     {
         (_connection, _n) = (connection, n);
-        _frequency = new("Frequency (LO + offset)", v => Sg($"SOUR{n}:FREQ {v}"));
-        _offset = new("Digital offset", v => Sg($"PLUT:SOUR{n}:OFFS {v}"));
-        _amplitude = new("Amplitude (dBFS)", v => Sg($"PLUT:SOUR{n}:AMPL {v}"));
-        _atten = new("Attenuation (dB)", v => Sg($"PLUT:SOUR{n}:ATT {v}"));
-        _phase = new("Phase (deg)", v => Sg($"PLUT:SOUR{n}:PHAS {v}"));
-        _spacing = new("Tone spacing", v => Sg($"PLUT:SOUR{n}:SPAC {v}"));
+        _frequency = new("Frequency", "Output frequency = shared TX LO + this channel's digital offset. Changing it moves the LO.",
+            Quantity.Frequency, v => Sg($"SOUR{n}:FREQ {N(v)}"));
+        _offset = new("Digital offset", "Offset from the shared TX LO. The limit depends on the TX sample rate.",
+            Quantity.Frequency, v => Sg($"PLUT:SOUR{n}:OFFS {N(v)}"));
+        _amplitude = new("Amplitude", "Digital level relative to DAC full scale. Not a calibrated output power.",
+            Quantity.Dbfs, v => Sg($"PLUT:SOUR{n}:AMPL {N(v)}"));
+        _atten = new("Attenuation", "Hardware output attenuation in 0.25 dB steps. Higher means a weaker output.",
+            Quantity.Decibel, v => Sg($"PLUT:SOUR{n}:ATT {N(v)}"));
+        _phase = new("Phase", "Starting phase of the waveform.", Quantity.Angle, v => Sg($"PLUT:SOUR{n}:PHAS {N(v)}"));
+        _spacing = new("Tone spacing", "Distance between the tones of two-tone and multitone signals.",
+            Quantity.Frequency, v => Sg($"PLUT:SOUR{n}:SPAC {N(v)}"));
         Fields = [_frequency, _offset, _amplitude, _atten, _phase, _spacing];
         EnableText = $"Enable TX{n}";
     }
 
     public string Title => $"TX{_n}";
-    public IReadOnlyList<FieldViewModel> Fields { get; }
+    public IReadOnlyList<EngineeringInputViewModel> Fields { get; }
     public IReadOnlyList<string> Kinds => AllKinds;
 
+    private static string N(double v) => v.ToString("0.############", CultureInfo.InvariantCulture);
     private Task Sg(string command) => _connection.SendAsync("SG " + command);
 
     partial void OnKindChanged(string? value) { if (!_updating && value is not null) _ = Sg($"PLUT:SOUR{_n}:FUNC {value}"); }
@@ -52,12 +58,12 @@ public sealed partial class ChannelViewModel : ObservableObject
     {
         var g = s.Channels[_n - 1];
         var output = s.Outputs[_n - 1];
-        _frequency.Update(Units.Hz(s.TxLoHz + g.OffsetHz));
-        _offset.Update(Units.Hz(g.OffsetHz));
-        _amplitude.Update(Units.Number(g.AmplitudeDbfs));
-        _atten.Update(Units.Number(g.AttenDb));
-        _phase.Update(Units.Number(g.PhaseDeg));
-        _spacing.Update(Units.Hz(g.SpacingHz));
+        _frequency.Update(s.TxLoHz + g.OffsetHz, InstrumentLimits.TxFrequency(s.Caps, g));
+        _offset.Update(g.OffsetHz, InstrumentLimits.TxOffset(s.TxRateHz, g));
+        _amplitude.Update(g.AmplitudeDbfs, InstrumentLimits.TxAmplitude());
+        _atten.Update(g.AttenDb, InstrumentLimits.TxAttenuation(s.Caps));
+        _phase.Update(g.PhaseDeg, InstrumentLimits.Phase());
+        _spacing.Update(g.SpacingHz, InstrumentLimits.Spacing(s.TxRateHz, g));
         _updating = true;
         Kind = g.Kind;
         _updating = false;
@@ -87,17 +93,18 @@ public sealed class GeneratorViewModel
     public GeneratorViewModel(ConnectionService connection)
     {
         _connection = connection;
-        Lo = new("Shared TX LO", v => connection.SendAsync("SG PLUT:TX:LO " + v));
+        Lo = new("Shared TX LO", "One local oscillator feeds every TX channel.", Quantity.Frequency,
+            v => connection.SendAsync("SG PLUT:TX:LO " + v.ToString("0.############", CultureInfo.InvariantCulture)));
     }
 
-    public FieldViewModel Lo { get; }
+    public EngineeringInputViewModel Lo { get; }
     public ObservableCollection<ChannelViewModel> Channels { get; } = [];
 
     public async Task Update(Snapshot s)
     {
         while (Channels.Count < s.Caps.TxCount) Channels.Add(new ChannelViewModel(_connection, Channels.Count + 1));
         while (Channels.Count > s.Caps.TxCount) Channels.RemoveAt(Channels.Count - 1);
-        Lo.Update(Units.Hz(s.TxLoHz));
+        Lo.Update(s.TxLoHz, InstrumentLimits.TxLo(s.Caps));
         foreach (var c in Channels.ToArray()) await c.Update(s);
     }
 }

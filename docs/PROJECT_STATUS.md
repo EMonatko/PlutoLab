@@ -21,7 +21,7 @@ Stages: **NS** not started · **IP** in progress · **Impl** implemented · **Si
 | A3 | Dual-channel gain and phase | IP | part | ✓ | – | – | – | View, flatness, doc |
 | A4 | Waterfall, IQ, playback | IP | part | part | – | – | – | All UI |
 | 08 | CW and two-tone generation | IP | ✓ | ✓ | – | – | – | `SG.md` |
-| 09 | Generator panel | IP | part | part | – | – | – | Keypad, presets, sweep UI, `SG.md` |
+| 09 | Generator panel | IP | part | part | – | – | – | Contextual controls, presets, sweep UI, `SG.md` |
 | 10 | Sweeps and lists | IP | ✓ | part | – | – | – | Doc |
 | G1 | Analog and pulse | IP | ✓ | ✓ | – | – | – | Doc |
 | G2 | Digital modulation | IP | ✓ | part | – | – | – | Constellation view, doc |
@@ -34,7 +34,7 @@ Stages: **NS** not started · **IP** in progress · **Impl** implemented · **Si
 | W2 | Parity gaps | NS | – | – | n/a | – | – | All |
 | 15 | Discovery | IP | part | – | ✓ (1R1T) | – | – | Fixtures, `HARDWARE.md` |
 | 16 | Dual RX streaming | IP | ✓ | part | part (1 RX) | – | – | Second RX on hardware |
-| 17 | Dual TX and shutdown | IP | ✓ | part | **–** | – | – | Never run on hardware; safety doc |
+| 17 | Dual TX and shutdown | IP | ✓ | part | part (TX1 CW) | – | – | TX2, IQ buffer path, stale RX samples after off, safety doc |
 | 18 | Calibrated power | IP | ✓ | ✓ | – | – | – | `CALIBRATION.md`, real profile |
 | 19 | Calibration wizard | NS | – | – | – | – | – | All |
 | C1 | IQ, phase, frequency calibration | IP | part | ✓ | – | – | – | Phase, clock, temperature |
@@ -43,4 +43,23 @@ Stages: **NS** not started · **IP** in progress · **Impl** implemented · **Si
 | T1 | RF test plan | NS | – | n/a | n/a | – | – | All |
 
 No task is Accepted. Hardware tested so far: PlutoSDR Rev.B (AD9363A), firmware v0.39, **1R1T**, receive only.
-2T2R is simulation only. No output has been enabled on hardware. No absolute power has been verified.
+2T2R is simulation only. No absolute power has been verified.
+
+**Transmit check, 2026-12-28:** TX1 DDS CW at 2.450 GHz, 40 dB attenuation, 30 s, through antennas into RX1.
+RX read −93.6 dBFS before, −52.3 to −52.5 dBFS at 2449.9996 MHz while on, and about −90 to −94 dBFS in fresh
+captures after off. Run through the libiio adapter by a one-off test program, not through the app. Relative levels only.
+
+**Open defects:** the first RX reading after RF off can contain samples buffered while TX was on.
+
+## GUI improvement steps (cut across tasks 05, 07, 09, U1)
+
+| Step | Title | State |
+| --- | --- | --- |
+| 1 | Engineering numeric input | Implemented, simulation tested ([note](steps/GUI-1.md)) |
+| 2 | Spectrum analyzer markers | Not started |
+| 3 | Display modes and waterfall | Not started |
+| 4 | Analyzer control organization | Not started |
+| 5 | Generator contextual controls | Not started |
+| 6 | Pulse generator and waveform previews | Not started |
+| 7 | Visual polish | Not started |
+| 8 | Integration testing and documentation | Not started |
