@@ -13,6 +13,7 @@
       <v:EngineeringNumericInput DataContext="{Binding Lo}"/>
       <v:EngineeringNumericInput DataContext="{Binding Rate}"/>
     </WrapPanel>
+    <TextBlock DockPanel.Dock="Top" Classes="hint" IsVisible="{Binding SingleTx}" Text="This device reports one TX channel, so there are no TX2 controls."/>
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <ItemsControl ItemsSource="{Binding Channels}">
         <ItemsControl.ItemTemplate>

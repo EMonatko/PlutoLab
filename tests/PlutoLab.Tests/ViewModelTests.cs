@@ -34,7 +34,11 @@ public class ViewModelTests
             var frame = shell.Analyzer.Frame;
             Assert.NotNull(frame);
             double peak = frame.Traces.SelectMany(v => v).Max(Math.Abs);
-            Assert.InRange(frame.Top, peak, peak * 1.3);
+            Assert.InRange(frame.Top, peak, peak * 3.5);
+            Assert.Contains("RMS", shell.Analyzer.MarkerText);
+            await shell.Analyzer.Actions.First(a => a.Label == "Single").Command.ExecuteAsync(null);
+            await shell.Refresh();
+            Assert.Equal(frame.Top, shell.Analyzer.Frame!.Top);      // the scale holds between acquisitions
         }
     }
 

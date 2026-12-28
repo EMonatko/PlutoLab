@@ -46,6 +46,8 @@
             <v:EngineeringNumericInput DataContext="{Binding RefLevel}"/>
             <v:EngineeringNumericInput DataContext="{Binding Scale}"/>
             <v:EngineeringNumericInput DataContext="{Binding Gain}"/>
+            <Panel IsVisible="{Binding HasRx2}"><v:EngineeringNumericInput DataContext="{Binding Gain2}"/></Panel>
+            <TextBlock Classes="hint" IsVisible="{Binding SingleRx}" Text="This device reports one RX channel, so there are no RX2 controls."/>
             <TextBlock Classes="hint" Text="This receiver has no input attenuator; protect it externally."/>
           </StackPanel>
         </Expander>

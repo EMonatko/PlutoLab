@@ -32,3 +32,12 @@ F9 controls · F10 graph only · F11 full screen · F12 all RF off.
 
 Levels are dBFS unless a matching calibration profile is loaded. Markers belong to the connection and are cleared
 by reconnecting.
+
+## IQ views
+
+The line under the graph reads the displayed channel: RMS and peak level (dBFS), crest factor, tone offset from the
+center frequency, DC level of I and Q, and I/Q gain and phase imbalance. The tone offset and imbalance are meaningful
+only for a single strong tone. Choose the channel with the RX1/RX2 list under Markers. The vertical scale changes in
+1-2-5 steps, and only when the signal outgrows it or falls well below it.
+
+RX2 and TX2 controls appear only when the device reports two channels (`2R2T` in the status line).

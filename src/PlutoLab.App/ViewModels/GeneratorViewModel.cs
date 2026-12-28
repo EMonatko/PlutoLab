@@ -230,8 +230,9 @@ public sealed partial class ChannelViewModel : ObservableObject
     }
 }
 
-public sealed class GeneratorViewModel
+public sealed partial class GeneratorViewModel : ObservableObject
 {
+    [ObservableProperty] private bool _singleTx;
     private readonly ConnectionService _connection;
 
     public GeneratorViewModel(ConnectionService connection)
@@ -251,6 +252,7 @@ public sealed class GeneratorViewModel
     {
         while (Channels.Count < s.Caps.TxCount) Channels.Add(new ChannelViewModel(_connection, Channels.Count + 1));
         while (Channels.Count > s.Caps.TxCount) Channels.RemoveAt(Channels.Count - 1);
+        SingleTx = s.Caps.TxCount < 2;
         Lo.Update(s.TxLoHz, InstrumentLimits.TxLo(s.Caps));
         Rate.Update(s.TxRateHz, new Limits(s.Caps.RateMinHz, s.Caps.RateMaxHz, 1, 1e6));
         foreach (var c in Channels.ToArray()) c.Update(s);
