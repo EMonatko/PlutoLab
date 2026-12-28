@@ -52,7 +52,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _busy = true;
         try
         {
-            var s = await _connection.SnapshotAsync();
+            var s = await _connection.SnapshotAsync(Analyzer.NeedsIq);
             if (s is null) { Status = $"{_connection.Description} · no device"; return; }
             var mode = s.Caps.Simulated ? "SIMULATION" : "LIVE HARDWARE";
             var outputs = s.Outputs.Any(o => o != Core.OutputState.Off) ? "RF " + string.Join("/", s.Outputs) : "RF off";

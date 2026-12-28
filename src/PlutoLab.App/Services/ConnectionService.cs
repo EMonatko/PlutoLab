@@ -45,7 +45,7 @@ public sealed class ConnectionService(IClientFactory factory) : IAsyncDisposable
         {
             var reply = await _client.SendAsync(request);
             if (reply.Errors.Length > 0) Report(reply.Errors[^1]);
-            else if (!request.Contains('?') && request != "SNAP") Report("");
+            else if (!request.Contains('?')) Report("");
             return reply.Data;
         }
         catch (Exception e) { Report("Connection: " + e.Message); return null; }
@@ -65,7 +65,7 @@ public sealed class ConnectionService(IClientFactory factory) : IAsyncDisposable
     }
 
     /// <summary>Null snapshot: no device. Throws when the host cannot be reached.</summary>
-    public Task<Snapshot?> SnapshotAsync() => _client is null ? Task.FromResult<Snapshot?>(null) : _client.SnapshotAsync();
+    public Task<Snapshot?> SnapshotAsync(bool iq = false) => _client is null ? Task.FromResult<Snapshot?>(null) : _client.SnapshotAsync(iq: iq);
 
     public void Report(string message) { Message = message; MessageChanged?.Invoke(); }
 

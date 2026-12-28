@@ -23,7 +23,11 @@ public sealed record AnalyzerSettings
 
 public sealed record AcquisitionInfo(double SampleRateHz, int FftSize, double EnbwHz, double LoHz, bool Swept, int Segments, int Failed, double SweepMs);
 
-public sealed record AnalyzerData(Spectrum?[] Traces, AcquisitionInfo Info, DateTimeOffset Time, long Revision, bool Overload, bool Simulated);
+public sealed record AnalyzerData(Spectrum?[] Traces, AcquisitionInfo Info, DateTimeOffset Time, long Revision, bool Overload, bool Simulated)
+{
+    /// <summary>First samples of the same frame, one array per channel; null for stitched sweeps.</summary>
+    public Complex[][]? Iq { get; init; }
+}
 
 public sealed record GenChannel
 {
@@ -49,6 +53,7 @@ public sealed record SweepReport(int Done, int Total, int MissedDeadlines, bool 
 /// <summary>The only owner of the device. All state changes are serialised here.</summary>
 public sealed class Instrument : IDisposable
 {
+    private const int IqSamples = 2048;
     private const double SweepRate = 5_000_000, TxDefaultRate = 4_000_000;
     private readonly IPlutoDevice _dev;
     private readonly object _state = new();       // settings and published data
@@ -131,6 +136,7 @@ public sealed class Instrument : IDisposable
         var spectra = new Spectrum?[Caps.RxCount];
         AcquisitionInfo info;
         bool overload = false;
+        Complex[][]? iq = null;
         lock (_hw)
         {
             bool txActive = _out.Any(o => o != OutputState.Off);
@@ -149,6 +155,7 @@ public sealed class Instrument : IDisposable
                 var rx = Apply(new RxConfig(lo, rate, Math.Max(Caps.BandwidthMinHz, rate), s.Gain1Db, s.Gain2Db));
                 var frame = _dev.Capture(n, ct);
                 overload = frame.Overload;
+                iq = frame.Channels.Select(c => c.Take(IqSamples).ToArray()).ToArray();
                 double enbw = 0;
                 for (int c = 0; c < spectra.Length; c++)
                 {
@@ -186,7 +193,7 @@ public sealed class Instrument : IDisposable
                 _traces[c].Add(sp with { Power = filtered });
                 spectra[c] = _traces[c].Current;
             }
-            return _data = new AnalyzerData(spectra, info, DateTimeOffset.UtcNow, revision, overload, Caps.Simulated);
+            return _data = new AnalyzerData(spectra, info, DateTimeOffset.UtcNow, revision, overload, Caps.Simulated) { Iq = iq };
         }
     }
 

@@ -15,9 +15,9 @@ public interface IInstrumentClient : IAsyncDisposable
 public static class InstrumentClientExtensions
 {
     /// <summary>Null when the host is reachable but no device is connected.</summary>
-    public static async Task<Snapshot?> SnapshotAsync(this IInstrumentClient client, CancellationToken ct = default)
+    public static async Task<Snapshot?> SnapshotAsync(this IInstrumentClient client, CancellationToken ct = default, bool iq = false)
     {
-        var r = await client.SendAsync("SNAP", ct);
+        var r = await client.SendAsync(iq ? "SNAP IQ" : "SNAP", ct);
         if (r.Errors.Length > 0) throw new IOException(r.Errors[0]);
         return r.Data is null ? null : JsonSerializer.Deserialize<Snapshot>(r.Data);
     }

@@ -55,6 +55,30 @@
       </ListBox>
       <TextBlock Text="{Binding Info}" FontSize="12" Foreground="#A5B6CA" TextWrapping="Wrap"/>
     </StackPanel>
-    <v:SpectrumPlot x:Name="Plot" Frame="{Binding Frame}" MinHeight="240" AutomationProperties.Name="Spectrum"/>
+    <Grid x:Name="Graphs" RowDefinitions="*,Auto,*">
+      <v:SpectrumPlot x:Name="Plot" Frame="{Binding Frame}" IsVisible="{Binding ShowPlot}" MinHeight="120" AutomationProperties.Name="Spectrum"/>
+      <GridSplitter Grid.Row="1" Height="5" Background="#294154" ResizeDirection="Rows"/>
+      <Border Grid.Row="2" IsVisible="{Binding ShowWaterfall}">
+      <DockPanel DataContext="{Binding Waterfall}" x:DataType="vm:WaterfallViewModel">
+        <WrapPanel DockPanel.Dock="Top">
+          <v:EngineeringNumericInput DataContext="{Binding History}"/>
+          <v:EngineeringNumericInput DataContext="{Binding Min}"/>
+          <v:EngineeringNumericInput DataContext="{Binding Max}"/>
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <ComboBox ItemsSource="{Binding Palettes}" SelectedItem="{Binding Palette}" AutomationProperties.Name="Color palette"/>
+            <CheckBox Content="Auto scale" IsChecked="{Binding AutoScale}"/>
+            <CheckBox Content="Pause" IsChecked="{Binding Paused}"/>
+            <Button x:Name="ClearWaterfall" Content="Clear"/>
+            <Button x:Name="ExportWaterfall" Content="Export…"/>
+            <ComboBox x:Name="WaterfallChannel" SelectedIndex="0" AutomationProperties.Name="Waterfall RX channel">
+              <ComboBoxItem>RX1</ComboBoxItem><ComboBoxItem>RX2</ComboBoxItem>
+            </ComboBox>
+          </StackPanel>
+        </WrapPanel>
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Info}" FontSize="11" Foreground="#A5B6CA"/>
+        <v:WaterfallPlot Frame="{Binding Frame}" MinHeight="100" AutomationProperties.Name="Waterfall"/>
+      </DockPanel>
+      </Border>
+    </Grid>
   </DockPanel>
 </UserControl>

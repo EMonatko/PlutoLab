@@ -19,10 +19,7 @@ public sealed class SpectrumPlot : UserControl
         Content = _plot;
         Focusable = true;
         var p = _plot.Plot;
-        p.FigureBackground.Color = ScottPlot.Color.FromHex("#0B111B");
-        p.DataBackground.Color = ScottPlot.Color.FromHex("#050B10");
-        p.Axes.Color(ScottPlot.Color.FromHex("#A5B6CA"));
-        p.Grid.MajorLineColor = ScottPlot.Color.FromHex("#294154");
+        WaterfallPlot.Style(p);
         _plot.UserInputProcessor.IsEnabled = false;          // axes follow the instrument, not the mouse
         _plot.PointerPressed += (_, e) =>
         {
@@ -78,7 +75,7 @@ public sealed class SpectrumPlot : UserControl
 
     private void DrawMarkers(ScottPlot.Plot p, PlotFrame f)
     {
-        if (f.Markers.Length == 0) return;
+        if (f.Markers.Length == 0 || f.Points) return;
         double bottom = f.Top - 10 * f.PerDiv, scale = _plot.DisplayScale > 0 ? _plot.DisplayScale : 1;
         var data = p.RenderManager.LastRender.DataRect;
         double width = data.Width > 0 ? data.Width / scale : Math.Max(100, Bounds.Width - 70);
@@ -121,16 +118,30 @@ public sealed class SpectrumPlot : UserControl
             for (int c = 0; c < f.Traces.Length; c++)
             {
                 int channel = f.Channels[c];
+                if (f.Points)
+                {
+                    var dots = p.Add.ScatterPoints(f.X, f.Traces[c], ColorOf(channel));
+                    dots.MarkerSize = 3;
+                    continue;
+                }
                 var line = p.Add.ScatterLine(f.X, f.Traces[c], ColorOf(channel));
                 line.LineWidth = 1;
                 line.LinePattern = channel == 1 ? ScottPlot.LinePattern.Solid : ScottPlot.LinePattern.Dashed;
             }
             DrawMarkers(p, f);
-            p.Axes.SetLimits(f.X[0], f.X[^1], f.Top - 10 * f.PerDiv, f.Top);
+            foreach (var note in f.Notes)
+            {
+                var text = p.Add.Text(note.Text, note.X, note.Y);
+                text.LabelFontSize = 11;
+                text.LabelFontColor = ScottPlot.Color.FromHex("#DCE8F5");
+                text.LabelBackgroundColor = ScottPlot.Color.FromHex("#050B10").WithAlpha(.8);
+            }
+            if (f.Points) p.Axes.SetLimits(-1.1, 1.1, f.Top - 10 * f.PerDiv, f.Top);
+            else p.Axes.SetLimits(f.X[0], f.X[^1], f.Top - 10 * f.PerDiv, f.Top);
             p.YLabel(f.Unit);
             p.Axes.Bottom.TickGenerator = new ScottPlot.TickGenerators.NumericAutomatic
             {
-                LabelFormatter = f.TimeAxis ? v => $"{v * 1000:0.###} ms" : Units.Hz,
+                LabelFormatter = f.Points ? v => $"{v:0.##}" : f.TimeAxis ? v => $"{v * 1000:0.####} ms" : Units.Hz,
             };
         }
         _plot.Refresh();

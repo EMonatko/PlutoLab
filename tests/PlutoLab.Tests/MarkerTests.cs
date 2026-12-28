@@ -127,3 +127,63 @@ public class MarkerTests
         }
     }
 }
+
+public class DisplayTests
+{
+    private static double?[] Row(double level) => Enumerable.Repeat<double?>(level, 8).ToArray();
+    private static readonly double[] Axis = Enumerable.Range(0, 8).Select(i => 1e6 + i).ToArray();
+
+    [Fact]
+    public void WaterfallIsBoundedAndSegmentsOnSettingChanges()
+    {
+        var w = new WaterfallHistory { Duration = TimeSpan.FromHours(1) };
+        var t = DateTimeOffset.UnixEpoch;
+        for (int i = 0; i < 2000; i++) w.Add(t.AddSeconds(i), Axis, Row(-50), "a");
+        Assert.Equal(WaterfallHistory.HardRowLimit, w.Count);
+        w.Duration = TimeSpan.FromSeconds(10);
+        w.Add(t.AddSeconds(3000), Axis, Row(-50), "a");
+        Assert.Equal(1, w.Count);
+        Assert.False(w.Add(t.AddSeconds(3000), Axis, Row(-50), "a"));     // the same frame twice
+        w.Add(t.AddSeconds(3001), Axis, Row(-50), "a");
+        w.Add(t.AddSeconds(3002), Axis, Row(-50), "b");
+        Assert.Equal(1, w.Count);
+        w.Paused = true;
+        Assert.False(w.Add(t.AddSeconds(3003), Axis, Row(-50), "b"));
+        Assert.Equal(3, w.ToCsv("dBFS").TrimEnd().Split('\n').Length);
+    }
+
+    [Fact]
+    public async Task ModesUseTheSameAcquisitionAndZeroSpanRestoresTheSpan()
+    {
+        var services = PlutoLab.App.App.BuildServices();
+        await using var _ = services;
+        var shell = services.GetRequiredService<ShellViewModel>();
+        await shell.Connect();
+        var sa = shell.Analyzer;
+        async Task Single() { await sa.Actions.First(a => a.Label == "Single").Command.ExecuteAsync(null); await shell.Refresh(); }
+        DisplayModeChoice Mode(DisplayMode m) => sa.DisplayModes.Single(x => x.Mode == m);
+        await Single();
+
+        sa.Display = Mode(DisplayMode.SpectrumWaterfall);
+        await Single();
+        await Single();
+        Assert.True(sa.ShowPlot && sa.ShowWaterfall);
+        Assert.True(sa.Waterfall.Rows >= 2);
+        var axis = sa.Waterfall.Frame!.Axis;
+        Assert.Equal((2_399_000_000, 2_403_000_000), (axis[0], axis[^1]));
+
+        sa.Display = Mode(DisplayMode.Constellation);
+        await Single();
+        Assert.True(sa.Frame!.Points);
+        sa.Display = Mode(DisplayMode.IqTime);
+        await Single();
+        Assert.Equal(2, sa.Frame!.Traces.Length);
+
+        sa.Display = Mode(DisplayMode.ZeroSpan);
+        await Single();
+        Assert.True(sa.Frame!.TimeAxis);
+        sa.Display = Mode(DisplayMode.Spectrum);
+        await Single();
+        Assert.Equal(4e6, sa.Fields.First(f => f.Label == "Span").Value);
+    }
+}

@@ -15,7 +15,12 @@ public sealed record ViewMarker(int Number, int Channel, int Index, double Hz, d
 public sealed record Snapshot(
     DeviceCaps Caps, bool Running, bool TxAllowed, string LastError, AnalyzerSettings Analyzer, AcquisitionInfo? Info,
     double[]? FrequencyHz, double?[][]? LevelsDb, int[] PeakIndex, bool Overload, double AgeSeconds, bool Calibrated,
-    double TxLoHz, double TxRateHz, GenChannel[] Channels, OutputState[] Outputs, SweepReport Sweep, ViewMarker[]? Markers = null);
+    double TxLoHz, double TxRateHz, GenChannel[] Channels, OutputState[] Outputs, SweepReport Sweep, ViewMarker[]? Markers = null)
+{
+    public long FrameId { get; init; }
+    /// <summary>I,Q pairs per channel; only sent when asked for with "SNAP IQ".</summary>
+    public float[][]? Iq { get; init; }
+}
 
 /// <summary>
 /// Local protocol (current user only; named pipe on Windows, Unix socket elsewhere). One request line:
@@ -50,7 +55,7 @@ public static class Ipc
         }
         return new Snapshot(i.Caps, i.Running, i.TxAllowed, i.LastError, i.Analyzer, d?.Info, f, levels, [.. peaks],
             d?.Overload ?? false, d is null ? -1 : (DateTimeOffset.UtcNow - d.Time).TotalSeconds, calibrated,
-            i.TxLoHz, i.TxRateHz, [.. i.Channels], [.. i.Outputs], i.SweepState);
+            i.TxLoHz, i.TxRateHz, [.. i.Channels], [.. i.Outputs], i.SweepState) { FrameId = d?.Time.UtcTicks ?? 0 };
     }
 
     public static async Task ServeAsync(HardwareSession session, CancellationToken ct, string name = DefaultName)

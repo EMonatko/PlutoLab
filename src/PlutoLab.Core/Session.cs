@@ -73,12 +73,14 @@ public sealed class RequestHandler
     {
         try
         {
-            if (line == "SNAP")
+            if (line is "SNAP" or "SNAP IQ")
             {
                 if (!_session.Connected) return new(null, []);
                 var instrument = _session.Current;
                 var data = instrument.Data;                       // one frame for trace and marker
                 var snapshot = Ipc.Snapshot(instrument, data) with { Markers = _sa.ReadMarkers(data) };
+                if (line == "SNAP IQ" && data?.Iq is { } iq)
+                    snapshot = snapshot with { Iq = iq.Select(c => c.SelectMany(z => new[] { (float)z.Real, (float)z.Imaginary }).ToArray()).ToArray() };
                 return new(JsonSerializer.Serialize(snapshot), []);
             }
             if (line == "OFF") { if (_session.Connected) _session.Current.AllOff(); return new(null, []); }

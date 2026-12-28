@@ -14,7 +14,12 @@ public sealed record PlotFrame(double[] X, double[][] Traces, double Top, double
     public int[] Channels { get; init; } = [1];
     public PlotMarker[] Markers { get; init; } = [];
     public bool CursorLines { get; init; }
+    /// <summary>Draw points only, on equal I/Q axes (constellation).</summary>
+    public bool Points { get; init; }
+    public PlotNote[] Notes { get; init; } = [];
 }
+
+public sealed record PlotNote(double X, double Y, string Text);
 
 public sealed partial class AnalyzerViewModel : ObservableObject
 {
@@ -33,6 +38,51 @@ public sealed partial class AnalyzerViewModel : ObservableObject
     [ObservableProperty] private int _activeMarker = 1;
     [ObservableProperty] private int _activeChannel = 1;
     [ObservableProperty] private bool _cursorLines;
+    [ObservableProperty] private DisplayModeChoice _display = Modes[0];
+    [ObservableProperty] private bool _showPlot = true;
+    [ObservableProperty] private bool _showWaterfall;
+    private double _spanBeforeZero = 4e6;
+
+    public static IReadOnlyList<DisplayModeChoice> Modes { get; } =
+    [
+        new(DisplayMode.Spectrum, "Spectrum"), new(DisplayMode.Waterfall, "Waterfall"),
+        new(DisplayMode.SpectrumWaterfall, "Spectrum + waterfall"), new(DisplayMode.ZeroSpan, "Zero span"),
+        new(DisplayMode.IqTime, "IQ time domain"), new(DisplayMode.Constellation, "IQ constellation"),
+    ];
+    public IReadOnlyList<DisplayModeChoice> DisplayModes => Modes;
+    public WaterfallViewModel Waterfall { get; } = new();
+    public bool NeedsIq => Display.Mode is DisplayMode.IqTime or DisplayMode.Constellation;
+
+    partial void OnDisplayChanged(DisplayModeChoice? oldValue, DisplayModeChoice newValue)
+    {
+        ShowWaterfall = newValue.Mode is DisplayMode.Waterfall or DisplayMode.SpectrumWaterfall;
+        ShowPlot = newValue.Mode != DisplayMode.Waterfall;
+        if (newValue.Mode == DisplayMode.ZeroSpan && _last?.Analyzer.SpanHz > 0)
+        {
+            _spanBeforeZero = _last.Analyzer.SpanHz;
+            _ = Sa("FREQ:SPAN 0");
+        }
+        else if (oldValue?.Mode == DisplayMode.ZeroSpan && _last?.Analyzer.SpanHz == 0)
+            _ = Sa($"FREQ:SPAN {N(_spanBeforeZero)}");
+    }
+
+    /// <summary>Time or constellation view of the samples that made the current spectrum.</summary>
+    private PlotFrame? IqFrame(Snapshot s)
+    {
+        if (s.Iq is not { Length: > 0 } all || s.Info is not { } info) return null;
+        int channel = Math.Clamp(ActiveChannel, 1, all.Length);
+        var iq = all[channel - 1];
+        int n = iq.Length / 2;
+        var i = Enumerable.Range(0, n).Select(k => (double)iq[2 * k]).ToArray();
+        var q = Enumerable.Range(0, n).Select(k => (double)iq[2 * k + 1]).ToArray();
+        double peak = Math.Max(0.001, i.Concat(q).Max(Math.Abs));
+        double top = Math.Min(1, peak * 1.2), perDiv = top / 5;
+        if (Display.Mode == DisplayMode.Constellation)
+            return new PlotFrame(i, [q], 1.1, 0.22, $"Q (full scale), RX{channel}", false) { Channels = [channel], Points = true };
+        int shown = Math.Min(n, 512);
+        var t = Enumerable.Range(0, shown).Select(k => k / info.SampleRateHz).ToArray();
+        return new PlotFrame(t, [i[..shown], q[..shown]], top, perDiv, $"I (yellow) / Q (blue), RX{channel}", true) { Channels = [1, 2] };
+    }
     [ObservableProperty] private string _info = "No data — press Run or Single";
 
     public AnalyzerViewModel(ConnectionService connection)
@@ -221,6 +271,12 @@ public sealed partial class AnalyzerViewModel : ObservableObject
             };
         }
         else Frame = null;
+        if (NeedsIq)
+        {
+            Frame = IqFrame(s);
+            if (Frame is null) MarkerText = "IQ samples need one direct acquisition (not a stitched sweep).";
+        }
+        Waterfall.Add(s);
 
         Info = s.LastError.Length > 0 ? s.LastError
             : s.Info is not { } i ? "No data — press Run or Single"
