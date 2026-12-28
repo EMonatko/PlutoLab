@@ -40,6 +40,8 @@ public partial class App : Application
             if (Arg("--view") == "sg") shell.SelectedView = 1;
 
             var window = new MainWindow { DataContext = shell };
+            if (Arg("--size")?.Split('x') is [var w, var h] && double.TryParse(w, out var width) && double.TryParse(h, out var height))
+                (window.Width, window.Height) = (width, height);
             desktop.MainWindow = window;
             desktop.ShutdownRequested += (_, _) => Task.Run(async () => await services.DisposeAsync()).Wait(3000);
             window.Opened += async (_, _) =>

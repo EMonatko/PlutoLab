@@ -105,7 +105,7 @@
     </ScrollViewer>
     <StackPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
       <TextBlock Text="{Binding MarkerText}" FontSize="16"/>
-      <ListBox x:Name="MarkerTable" ItemsSource="{Binding Markers}" SelectedItem="{Binding SelectedRow}" MaxHeight="124"
+      <ListBox x:Name="MarkerTable" ItemsSource="{Binding Markers}" SelectedItem="{Binding SelectedRow}" MaxHeight="76"
                IsVisible="{Binding Markers.Count}" AutomationProperties.Name="Marker table">
         <ListBox.Styles>
           <Style Selector="ListBoxItem"><Setter Property="Padding" Value="6,0"/><Setter Property="MinHeight" Value="24"/></Style>
@@ -130,10 +130,13 @@
       <GridSplitter x:Name="Splitter" Grid.Row="1" Height="5" IsVisible="False" Background="#294154" ResizeDirection="Rows"/>
       <Border Grid.Row="2" IsVisible="{Binding ShowWaterfall}">
       <DockPanel DataContext="{Binding Waterfall}" x:DataType="vm:WaterfallViewModel">
-        <WrapPanel DockPanel.Dock="Top">
+        <WrapPanel DockPanel.Dock="Top" IsVisible="{Binding #WaterfallSettings.IsChecked}">
           <v:EngineeringNumericInput DataContext="{Binding History}"/>
           <v:EngineeringNumericInput DataContext="{Binding Min}"/>
           <v:EngineeringNumericInput DataContext="{Binding Max}"/>
+        </WrapPanel>
+        <WrapPanel DockPanel.Dock="Top">
+          <CheckBox x:Name="WaterfallSettings" Content="Scale and history" Margin="0,0,10,0"/>
           <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
             <ComboBox ItemsSource="{Binding Palettes}" SelectedItem="{Binding Palette}" AutomationProperties.Name="Color palette"/>
             <CheckBox Content="Auto scale" IsChecked="{Binding AutoScale}"/>
