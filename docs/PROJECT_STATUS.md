@@ -34,11 +34,12 @@ Stages: **NS** not started · **IP** in progress · **Impl** implemented · **Si
 | W2 | Parity gaps | NS | – | – | n/a | – | – | All |
 | 15 | Discovery | IP | part | – | ✓ (1R1T) | – | – | Fixtures, `HARDWARE.md` |
 | 16 | Dual RX streaming | IP | ✓ | part | part (1 RX) | – | – | Second RX on hardware |
-| 17 | Dual TX and shutdown | IP | ✓ | part | part (TX1 CW) | – | – | TX2, IQ buffer path, stale RX samples after off, safety doc |
+| 17 | Dual TX and shutdown | IP | ✓ | part | part (TX1 CW) | – | – | TX2, IQ buffer path, safety doc |
 | 18 | Calibrated power | IP | ✓ | ✓ | – | – | – | `CALIBRATION.md`, real profile |
 | 19 | Calibration wizard | NS | – | – | – | – | – | All |
 | C1 | IQ, phase, frequency calibration | IP | part | ✓ | – | – | – | Phase, clock, temperature |
 | C2 | Loopback self-calibration | IP | ✓ | ✓ | – | ✓ | – | Hardware run, applying the profile ([note](steps/C2.md)) |
+| C3 | Stress test and libiio reliability | IP | ✓ | ✓ | part (RX) | ✓ | – | BUG008, full hardware runs, loopback ([note](steps/C3.md)) |
 | 20 | Benchmarks | NS | – | – | – | – | – | All |
 | 21 | Packaging | IP | part | n/a | – | part | – | Clean-machine install, ARM64 run |
 | T1 | RF test plan | NS | – | n/a | n/a | – | – | All |

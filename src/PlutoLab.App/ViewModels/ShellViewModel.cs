@@ -18,16 +18,18 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty] private string _footer = "";
     [ObservableProperty] private int _selectedView;
 
-    public ShellViewModel(ConnectionService connection, AnalyzerViewModel analyzer, GeneratorViewModel generator, SelfCalViewModel selfCal)
+    public ShellViewModel(ConnectionService connection, AnalyzerViewModel analyzer, GeneratorViewModel generator, SelfCalViewModel selfCal, DiagnosticsViewModel diagnostics)
     {
         (_connection, Analyzer, Generator) = (connection, analyzer, generator);
         SelfCal = selfCal;
+        Diagnostics = diagnostics;
         connection.MessageChanged += () => Footer = connection.Message;
     }
 
     public AnalyzerViewModel Analyzer { get; }
     public GeneratorViewModel Generator { get; }
     public SelfCalViewModel SelfCal { get; }
+    public DiagnosticsViewModel Diagnostics { get; }
     public IReadOnlyList<ConnectionKind> Kinds { get; } = [ConnectionKind.Simulated, ConnectionKind.Local, ConnectionKind.Remote];
     public string? SettingsPath { get; set; }
 
@@ -62,6 +64,7 @@ public sealed partial class ShellViewModel : ObservableObject
             Analyzer.Update(s);
             await Generator.Update(s);
             if (SelectedView == 2 || SelfCal.IsActive) await SelfCal.Update(s);
+            if (SelectedView == 3 || Diagnostics.IsActive) await Diagnostics.Update(s);
         }
         catch (Exception e)
         {

@@ -6,3 +6,4 @@ artifacts/
 *.plcap
 *.log
 native/
+stress-results/

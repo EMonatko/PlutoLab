@@ -6,6 +6,7 @@
     <Project Path="src/PlutoLab.Libiio/PlutoLab.Libiio.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/PlutoLab.Hardware.StressTests/PlutoLab.Hardware.StressTests.csproj" />
     <Project Path="tests/PlutoLab.Tests/PlutoLab.Tests.csproj" />
   </Folder>
 </Solution>

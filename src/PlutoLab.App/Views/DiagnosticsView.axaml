@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PlutoLab.App.ViewModels" xmlns:v="using:PlutoLab.App.Views"
+             x:Class="PlutoLab.App.Views.DiagnosticsView" x:DataType="vm:DiagnosticsViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.hint"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="#A5B6CA"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style Selector="StackPanel.field"><Setter Property="Margin" Value="0,0,10,6"/></Style>
+  </UserControl.Styles>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="0,8,14,8" Spacing="6">
+      <WrapPanel>
+        <StackPanel Classes="field"><TextBlock Classes="hint" Text="Mode"/><ComboBox ItemsSource="{Binding Modes}" SelectedItem="{Binding Mode}" Width="140" AutomationProperties.Name="Stress mode"/></StackPanel>
+        <StackPanel Classes="field"><TextBlock Classes="hint" Text="Profile"/><ComboBox ItemsSource="{Binding ProfileNames}" SelectedItem="{Binding Profile}" Width="140" AutomationProperties.Name="Stress profile"/></StackPanel>
+        <StackPanel Classes="field"><TextBlock Classes="hint" Text="Duration (s, 0 = profile)"/><NumericUpDown Value="{Binding Duration}" Minimum="0" Maximum="604800" Increment="60" FormatString="0" Width="150" AutomationProperties.Name="Duration"/></StackPanel>
+        <StackPanel Classes="field"><TextBlock Classes="hint" Text="Iteration scale"/><NumericUpDown Value="{Binding Scale}" Minimum="0.01" Maximum="100" Increment="0.1" Width="140" AutomationProperties.Name="Iteration scale"/></StackPanel>
+        <StackPanel Classes="field"><TextBlock Classes="hint" Text="Seed"/><NumericUpDown Value="{Binding Seed}" Minimum="0" Maximum="1000000" FormatString="0" Width="130" AutomationProperties.Name="Seed"/></StackPanel>
+      </WrapPanel>
+      <Border IsVisible="{Binding IsLoopback}" BorderBrush="#FF7887" BorderThickness="1" CornerRadius="4" Padding="10">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Loopback transmits. TX1 → fixed attenuator → SMA cable → RX1, antennas removed." TextWrapping="Wrap"/>
+          <WrapPanel>
+            <StackPanel Classes="field"><TextBlock Classes="hint" Text="External attenuation (dB)"/><NumericUpDown Value="{Binding Attenuation}" Minimum="0" Maximum="90" Width="150"/></StackPanel>
+            <StackPanel Classes="field"><TextBlock Classes="hint" Text="Device serial number"/><TextBox Text="{Binding Serial}" Width="300"/></StackPanel>
+          </WrapPanel>
+          <CheckBox IsChecked="{Binding Confirmed}" Content="I have connected the cable and attenuator, and authorize transmission."/>
+        </StackPanel>
+      </Border>
+      <WrapPanel>
+        <Button Content="Start" Command="{Binding StartCommand}" Margin="0,0,8,0"/>
+        <Button Content="Pause" Command="{Binding PauseCommand}" IsEnabled="{Binding IsActive}" Margin="0,0,8,0"/>
+        <Button Content="Resume" Command="{Binding ResumeCommand}" IsEnabled="{Binding IsPaused}" Margin="0,0,8,0"/>
+        <Button Content="Abort" Command="{Binding AbortCommand}" IsEnabled="{Binding IsActive}" Margin="0,0,8,0"/>
+        <Button Content="EMERGENCY STOP" Command="{Binding EmergencyStopCommand}" Background="#FF7887" Foreground="#0B111B" FontWeight="Bold" Margin="0,0,16,0"/>
+        <Button Content="Open report" Command="{Binding OpenReportCommand}" IsEnabled="{Binding HasReport}" Margin="0,0,16,0"/>
+        <TextBlock Text="{Binding State}" FontWeight="Bold" VerticalAlignment="Center"/>
+      </WrapPanel>
+      <ProgressBar Value="{Binding Progress}" Maximum="100"/>
+      <TextBlock Text="{Binding Summary}" TextWrapping="Wrap"/>
+      <Grid ColumnDefinitions="*,*" RowDefinitions="180,180">
+        <v:HistoryGraph Figure="CPU %" Samples="{Binding History}"/>
+        <v:HistoryGraph Grid.Column="1" Figure="Memory MB" Samples="{Binding History}"/>
+        <v:HistoryGraph Grid.Row="1" Figure="MS/s" Samples="{Binding History}"/>
+        <v:HistoryGraph Grid.Row="1" Grid.Column="1" Figure="Temperature °C" Samples="{Binding History}"/>
+      </Grid>
+      <SelectableTextBlock Text="{Binding Results}" FontFamily="Consolas, monospace" FontSize="12" TextWrapping="Wrap"/>
+      <SelectableTextBlock Text="{Binding Log}" FontSize="11" Foreground="#A5B6CA" TextWrapping="Wrap"/>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

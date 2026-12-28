@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using PlutoLab.Core.Diagnostics;
 using PlutoLab.Core.SelfCalibration;
 
 namespace PlutoLab.Core;
@@ -30,6 +31,9 @@ public sealed class HardwareSession : IDisposable
     {
         get { lock (_gate) return _selfCal ??= new SelfCalibrationService(new CalibrationProfileRepository(CalibrationDirectory)); }
     }
+    public StressRunner Diagnostics { get; } = new();
+    public string DiagnosticsDirectory { get; set; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PlutoLab", "stress-results");
     public bool Connected { get { lock (_gate) return _current is not null; } }
     public Instrument Current
     {
@@ -109,6 +113,36 @@ public sealed class RequestHandler
         return JsonSerializer.Serialize(cal.Status() with { TemperatureC = temperature });
     }
 
+    /// <summary>"START {json}", "STATUS", "PAUSE", "RESUME", "ABORT". Runs on the connected device under a reservation.</summary>
+    private string Diagnose(string request)
+    {
+        var runner = _session.Diagnostics;
+        int space = request.IndexOf(' ');
+        var (verb, argument) = space < 0 ? (request, "") : (request[..space], request[(space + 1)..]);
+        switch (verb)
+        {
+            case "START":
+                var options = JsonSerializer.Deserialize<StressOptions>(argument) ?? throw new ArgumentException("Empty configuration.");
+                var instrument = _session.Current;
+                options.Check(instrument.Caps);
+                var reservation = instrument.Reserve("diagnostics", options.Mode != StressMode.RxOnly);
+                try
+                {
+                    // The reservation stays the owner: workloads get a view of it that closes nothing.
+                    runner.Start(options, instrument.Caps, () => new GuardedDevice(reservation, true, false, new Counters()), false,
+                        _session.DiagnosticsDirectory, instrument.Caps.Simulated ? "not used" : "host driver", "host", reservation.Dispose, reservation.Aborted);
+                }
+                catch { reservation.Dispose(); throw; }
+                break;
+            case "PAUSE": runner.Pause(); break;
+            case "RESUME": runner.Resume(); break;
+            case "ABORT": runner.Abort(); break;
+            case "STATUS": break;
+            default: throw new ArgumentException("Unknown diagnostics request.");
+        }
+        return JsonSerializer.Serialize(runner.Status());
+    }
+
     public Ipc.Reply Handle(string line)
     {
         try
@@ -124,6 +158,7 @@ public sealed class RequestHandler
                 return new(JsonSerializer.Serialize(snapshot), []);
             }
             if (line.StartsWith("CAL ", StringComparison.Ordinal)) return new(Calibrate(line[4..]), []);
+            if (line.StartsWith("DIAG ", StringComparison.Ordinal)) return new(Diagnose(line[5..]), []);
             if (line == "OFF") { if (_session.Connected) _session.Current.AllOff(); return new(null, []); }
             if (line.StartsWith("CONNECT ", StringComparison.Ordinal)) { _session.Connect(line[8..]); return new(null, []); }
             if (line == "DISCONNECT") { _session.Disconnect(); return new(null, []); }

@@ -27,6 +27,7 @@
       <TabItem Header="Spectrum Analyzer"><v:AnalyzerView DataContext="{Binding Analyzer}"/></TabItem>
       <TabItem Header="Signal Generator"><v:GeneratorView DataContext="{Binding Generator}"/></TabItem>
       <TabItem Header="Self Calibration"><v:SelfCalView DataContext="{Binding SelfCal}"/></TabItem>
+      <TabItem Header="Diagnostics"><v:DiagnosticsView DataContext="{Binding Diagnostics}"/></TabItem>
     </TabControl>
   </DockPanel>
 </Window>

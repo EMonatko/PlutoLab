@@ -19,6 +19,7 @@ public partial class App : Application
         .AddSingleton<AnalyzerViewModel>()
         .AddSingleton<GeneratorViewModel>()
         .AddSingleton<SelfCalViewModel>()
+        .AddSingleton<DiagnosticsViewModel>()
         .AddSingleton<ShellViewModel>()
         .BuildServiceProvider();
 
@@ -38,7 +39,7 @@ public partial class App : Application
                 shell.Load(AppSettings.Load(AppSettings.DefaultPath));
             }
             if (Enum.TryParse<ConnectionKind>(Arg("--connect"), true, out var kind)) shell.Kind = kind;
-            if (Arg("--view") is "sg" or "cal") shell.SelectedView = Arg("--view") == "sg" ? 1 : 2;
+            shell.SelectedView = Arg("--view") switch { "sg" => 1, "cal" => 2, "diag" => 3, _ => 0 };
 
             var window = new MainWindow { DataContext = shell };
             if (Arg("--size")?.Split('x') is [var w, var h] && double.TryParse(w, out var width) && double.TryParse(h, out var height))
@@ -55,7 +56,8 @@ public partial class App : Application
                 foreach (var marker in new[] { "MARK1:MAX", "MARK2:TRAC 2", "MARK2:MAX:NEXT", "MARK3:STAT ON" })
                     await services.GetRequiredService<ConnectionService>().SendAsync("SA CALC:" + marker);
                 if (shell.SelectedView == 2) { shell.SelfCal.Confirmed = true; await shell.SelfCal.StartCommand.ExecuteAsync(null); }
-                DispatcherTimer.RunOnce(() => { window.Screenshot(shot); window.Close(); }, TimeSpan.FromSeconds(shell.SelectedView == 2 ? 15 : 5));
+                if (shell.SelectedView == 3) { shell.Diagnostics.Scale = 0.02m; await shell.Diagnostics.StartCommand.ExecuteAsync(null); }
+                DispatcherTimer.RunOnce(() => { window.Screenshot(shot); window.Close(); }, TimeSpan.FromSeconds(shell.SelectedView >= 2 ? 15 : 5));
             };
         }
         base.OnFrameworkInitializationCompleted();
