@@ -40,6 +40,7 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
     private readonly string _initialGainMode;
+    private readonly string? _initialGainMode2;
 
     /// <summary>The gain range follows the tuned band, so it is refreshed after every retune.</summary>
     public DeviceCaps Caps { get; private set; }
@@ -67,6 +68,7 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
             lo.min, lo.max, rate.min, rate.max, bw.min, bw.max, gain.min, gain.max, -att.min);
         _rx = ReadRx();
         _initialGainMode = Read(Phy("voltage0", false), "gain_control_mode");
+        _initialGainMode2 = rx > 1 ? Read(Phy("voltage1", false), "gain_control_mode") : null;
         }
         catch { Native.iio_context_destroy(_ctx); throw; }
     }
@@ -341,7 +343,12 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
             if (_disposed) return;
             if (_txTouched) { try { AllTxOff(); } catch { /* context is going away; state is unknown */ } }
             DropRxBuffer();
-            if (_gainModeChanged) { try { Write(Phy("voltage0", false), "gain_control_mode", _initialGainMode); } catch (IOException) { } }
+            if (_gainModeChanged)
+            {
+                try { Write(Phy("voltage0", false), "gain_control_mode", _initialGainMode); } catch (IOException) { }
+                if (_initialGainMode2 is not null)
+                    try { Write(Phy("voltage1", false), "gain_control_mode", _initialGainMode2); } catch (IOException) { }
+            }
             _disposed = true;
             Native.iio_context_destroy(_ctx);
         }

@@ -68,7 +68,7 @@ public sealed partial class AnalyzerViewModel : ObservableObject
             _ = Sa($"FREQ:SPAN {N(_spanBeforeZero)}");
     }
 
-    /// <summary>Time or constellation view of the samples that made the current spectrum.</summary>
+    /// <summary>Time or constellation view of the current IQ samples (see AnalyzerData.Iq).</summary>
     private PlotFrame? IqFrame(Snapshot s)
     {
         if (s.Iq is not { Length: > 0 } all || s.Info is not { } info) return null;
@@ -80,7 +80,7 @@ public sealed partial class AnalyzerViewModel : ObservableObject
         double peak = Math.Max(0.001, i.Concat(q).Max(Math.Abs));
         double top = Math.Min(1, peak * 1.2), perDiv = top / 5;
         if (Display.Mode == DisplayMode.Constellation)
-            return new PlotFrame(i, [q], 1.1, 0.22, $"Q (full scale), RX{channel}", false) { Channels = [channel], Points = true };
+            return new PlotFrame(i, [q], top, perDiv, $"Q (full scale), RX{channel}", false) { Channels = [channel], Points = true };
         int shown = Math.Min(n, 512);
         var t = Enumerable.Range(0, shown).Select(k => k / info.SampleRateHz).ToArray();
         return new PlotFrame(t, [i[..shown], q[..shown]], top, perDiv, $"I (yellow) / Q (blue), RX{channel}", true) { Channels = [1, 2] };
@@ -360,7 +360,7 @@ public sealed partial class AnalyzerViewModel : ObservableObject
         if (NeedsIq)
         {
             Frame = IqFrame(s);
-            if (Frame is null) MarkerText = "IQ samples need one direct acquisition (not a stitched sweep).";
+            if (Frame is null) MarkerText = "No IQ samples yet: press Run or Single.";
         }
         Waterfall.Add(s);
 

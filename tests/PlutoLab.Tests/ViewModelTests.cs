@@ -18,6 +18,27 @@ public class ViewModelTests
     private static EngineeringInputViewModel Field(IEnumerable<EngineeringInputViewModel> fields, string start) => fields.First(f => f.Label.StartsWith(start));
 
     [Fact]
+    public async Task IqViewsShowDataForAStitchedSweepAndScaleToTheSignal()
+    {
+        var (services, shell) = await Start();
+        await using var _ = services;
+        await shell.Refresh();
+        var span = Field(shell.Analyzer.Fields, "Span");
+        span.Text = "100 MHz";                                   // wider than one capture: stitched
+        await span.ApplyCommand.ExecuteAsync(null);
+        await shell.Analyzer.Actions.First(a => a.Label == "Single").Command.ExecuteAsync(null);
+        foreach (var mode in AnalyzerViewModel.Modes.Where(m => m.Mode is DisplayMode.IqTime or DisplayMode.Constellation))
+        {
+            shell.Analyzer.Display = mode;
+            await shell.Refresh();
+            var frame = shell.Analyzer.Frame;
+            Assert.NotNull(frame);
+            double peak = frame.Traces.SelectMany(v => v).Max(Math.Abs);
+            Assert.InRange(frame.Top, peak, peak * 1.3);
+        }
+    }
+
+    [Fact]
     public async Task StartsSimulatedWithOutputsOffAndShowsMarkerFromTheSameFrame()
     {
         var (services, shell) = await Start();

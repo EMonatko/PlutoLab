@@ -136,12 +136,12 @@ public sealed class SpectrumPlot : UserControl
                 text.LabelFontColor = ScottPlot.Color.FromHex("#DCE8F5");
                 text.LabelBackgroundColor = ScottPlot.Color.FromHex("#050B10").WithAlpha(.8);
             }
-            if (f.Points) p.Axes.SetLimits(-1.1, 1.1, f.Top - 10 * f.PerDiv, f.Top);
+            if (f.Points) p.Axes.SetLimits(-f.Top, f.Top, -f.Top, f.Top);     // follows the signal level
             else p.Axes.SetLimits(f.X[0], f.X[^1], f.Top - 10 * f.PerDiv, f.Top);
             p.YLabel(f.Unit);
             p.Axes.Bottom.TickGenerator = new ScottPlot.TickGenerators.NumericAutomatic
             {
-                LabelFormatter = f.Points ? v => $"{v:0.##}" : f.TimeAxis ? v => $"{v * 1000:0.####} ms" : Units.Hz,
+                LabelFormatter = f.Points ? v => $"{v:0.####}" : f.TimeAxis ? v => $"{v * 1000:0.####} ms" : Units.Hz,
             };
         }
         _plot.Refresh();

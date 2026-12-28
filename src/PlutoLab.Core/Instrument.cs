@@ -25,7 +25,10 @@ public sealed record AcquisitionInfo(double SampleRateHz, int FftSize, double En
 
 public sealed record AnalyzerData(Spectrum?[] Traces, AcquisitionInfo Info, DateTimeOffset Time, long Revision, bool Overload, bool Simulated)
 {
-    /// <summary>First samples of the same frame, one array per channel; null for stitched sweeps.</summary>
+    /// <summary>
+    /// One array per channel. Direct acquisitions: the first samples of the same frame. Stitched sweeps: a separate
+    /// capture at the centre frequency after the sweep, null if that capture failed.
+    /// </summary>
     public Complex[][]? Iq { get; init; }
 }
 
@@ -277,6 +280,15 @@ public sealed class Instrument : IDisposable
                     var r = Sweep.Run(new Interruptible(_dev, () => _offRequested), plan, cfg, n, s.Window, c, 1, ct);
                     spectra[c] = r.Spectrum; failed += r.Failed; overload |= r.Overload; enbw = r.Spectrum.EnbwHz;
                 }
+                _applied = null;                            // the sweep retuned the device
+                // A stitched sweep has no single time record: take one at the centre for the IQ views.
+                try
+                {
+                    var dev = new Interruptible(_dev, () => _offRequested);
+                    dev.ConfigureRx(cfg with { LoHz = Math.Clamp(s.CenterHz, Caps.LoMinHz, Caps.LoMaxHz) });
+                    iq = dev.Capture(IqSamples, ct).Channels;
+                }
+                catch (IOException) { }                     // the sweep itself is still valid
                 info = new(fs, n, enbw, plan[0].LoHz, true, plan.Count, failed, sw.Elapsed.TotalMilliseconds);
             }
         }
