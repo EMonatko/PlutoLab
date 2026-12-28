@@ -1,0 +1,71 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PlutoLab.App.ViewModels" xmlns:v="using:PlutoLab.App.Views"
+             x:Class="PlutoLab.App.Views.SelfCalView" x:DataType="vm:SelfCalViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.head"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,10,0,4"/></Style>
+    <Style Selector="TextBlock.hint"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="#A5B6CA"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  </UserControl.Styles>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="0,8,14,8">
+      <TextBlock Text="{Binding DeviceInfo}" TextWrapping="Wrap"/>
+      <Border BorderBrush="#FFD180" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,8">
+        <StackPanel Spacing="4">
+          <TextBlock Text="{Binding Diagram}" FontSize="16" FontWeight="Bold" TextWrapping="Wrap"/>
+          <TextBlock Classes="hint" Text="Disconnect antennas from the chosen ports. Never connect TX to RX without the attenuator. The run transmits."/>
+        </StackPanel>
+      </Border>
+      <WrapPanel>
+        <StackPanel Margin="0,0,10,0"><TextBlock Classes="hint" Text="TX channel"/><ComboBox ItemsSource="{Binding TxChannels}" SelectedItem="{Binding TxChannel}" Width="90" AutomationProperties.Name="TX channel"/></StackPanel>
+        <StackPanel Margin="0,0,10,0"><TextBlock Classes="hint" Text="RX channel"/><ComboBox ItemsSource="{Binding RxChannels}" SelectedItem="{Binding RxChannel}" Width="90" AutomationProperties.Name="RX channel"/></StackPanel>
+        <ItemsControl ItemsSource="{Binding Connection}">
+          <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:EngineeringInputViewModel"><v:EngineeringNumericInput/></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel><TextBlock Classes="hint" Text="Cable loss profile (MHz:dB; …)"/><TextBox Text="{Binding CableLoss}" Width="260" PlaceholderText="2400:0.8; 2480:0.9" AutomationProperties.Name="Cable loss profile"/></StackPanel>
+      </WrapPanel>
+      <TextBlock Classes="head" Text="Sweep ranges"/>
+      <ItemsControl ItemsSource="{Binding Sweeps}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:EngineeringInputViewModel"><v:EngineeringNumericInput/></DataTemplate></ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Classes="head" Text="Signal and averaging"/>
+      <WrapPanel>
+        <ItemsControl ItemsSource="{Binding Signal}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:EngineeringInputViewModel"><v:EngineeringNumericInput/></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel Margin="0,0,10,0"><TextBlock Classes="hint" Text="FFT size"/><ComboBox ItemsSource="{Binding FftSizes}" SelectedItem="{Binding FftSize}" Width="110" AutomationProperties.Name="FFT size"/></StackPanel>
+        <StackPanel Margin="0,0,10,0"><TextBlock Classes="hint" Text="Warm-up (s)"/><NumericUpDown Value="{Binding WarmUpSeconds}" Minimum="0" Maximum="3600" Increment="30" FormatString="0" Width="130" AutomationProperties.Name="Warm-up seconds"/></StackPanel>
+        <StackPanel><TextBlock Classes="hint" Text="Averages"/><NumericUpDown Value="{Binding Averages}" Minimum="1" Maximum="100" FormatString="0" Width="130" AutomationProperties.Name="Averaging count"/></StackPanel>
+      </WrapPanel>
+      <TextBlock Classes="hint" Text="{Binding Estimate}"/>
+      <CheckBox IsChecked="{Binding Confirmed}" Content="I have connected the cable and the attenuator shown above, and nothing else is on these ports."/>
+      <WrapPanel>
+        <Button Content="Start (transmits)" Command="{Binding StartCommand}" IsEnabled="{Binding Confirmed}" Margin="0,0,8,0"/>
+        <Button Content="Pause" Command="{Binding PauseCommand}" IsEnabled="{Binding IsActive}" Margin="0,0,8,0"/>
+        <Button Content="Resume" Command="{Binding ResumeCommand}" IsEnabled="{Binding IsPaused}" Margin="0,0,8,0"/>
+        <Button Content="Abort" Command="{Binding AbortCommand}" IsEnabled="{Binding IsActive}" Margin="0,0,16,0"/>
+        <TextBlock Text="{Binding State}" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <TextBlock Text="{Binding ProgressText}" VerticalAlignment="Center"/>
+      </WrapPanel>
+      <ProgressBar Value="{Binding Progress}" Maximum="100" Margin="0,6"/>
+      <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Foreground="#FFD180"/>
+      <TextBlock Classes="hint" Text="{Binding Log}"/>
+      <TextBlock Classes="head" Text="Results"/>
+      <SelectableTextBlock Text="{Binding Results}" TextWrapping="Wrap"/>
+      <Grid ColumnDefinitions="*,*,*" Height="230" Margin="0,6">
+        <v:CalGraph Grid.Column="0" Category="RX gain" Points="{Binding Points}"/>
+        <v:CalGraph Grid.Column="1" Category="TX attenuation" Points="{Binding Points}"/>
+        <v:CalGraph Grid.Column="2" Category="Flatness" Points="{Binding Points}"/>
+      </Grid>
+      <TextBlock Classes="head" Text="Profiles"/>
+      <WrapPanel>
+        <ComboBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" Width="330" Margin="0,0,8,0" AutomationProperties.Name="Saved profiles"/>
+        <Button Content="Show" Command="{Binding ShowCommand}" Margin="0,0,8,0"/>
+        <Button Content="Activate" Command="{Binding ActivateCommand}" Margin="0,0,8,0"/>
+        <Button Content="Roll back" Command="{Binding RollbackCommand}" Margin="0,0,16,0"/>
+        <TextBlock Text="{Binding ActiveProfile, StringFormat='Active: {0}'}" VerticalAlignment="Center"/>
+      </WrapPanel>
+      <TextBlock Classes="hint" Text="Profiles are saved on the instrument host as they finish. The active profile is recorded but is not yet applied to analyzer readings."/>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

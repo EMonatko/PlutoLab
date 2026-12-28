@@ -100,6 +100,89 @@ public sealed class Instrument : IDisposable
     }
 
     public DeviceCaps Caps => _dev.Caps;
+    public double? TemperatureC => (_dev as ITemperatureSensor)?.TemperatureC;
+    /// <summary>Non-null while a task such as calibration owns RX and TX.</summary>
+    public string? ReservedBy => _reservation?.Owner;
+    private volatile Reservation? _reservation;
+
+    private void EnsureFree()
+    {
+        if (_reservation is { } r) throw new InvalidOperationException($"The instrument is reserved by {r.Owner}. All RF Off aborts it.");
+    }
+
+    /// <summary>
+    /// Exclusive use of the device. Every other change is refused until the reservation is disposed; All RF Off
+    /// still works and cancels it. Outputs must be off, and none is ever restored afterwards.
+    /// </summary>
+    public Reservation Reserve(string owner, bool transmit)
+    {
+        EnsureFree();
+        Hold();
+        lock (_hw)
+        {
+            EnsureFree();
+            if (_out.Any(o => o != OutputState.Off)) throw new InvalidOperationException("Turn every output off first.");
+            if (transmit && !TxAllowed) throw new InvalidOperationException("Live transmission is disabled; start the host with --allow-tx.");
+            return _reservation = new Reservation(this, owner, transmit);
+        }
+    }
+
+    public sealed class Reservation : IPlutoDevice, ITemperatureSensor
+    {
+        private readonly Instrument _i;
+        private readonly bool _transmit;
+        private readonly CancellationTokenSource _abort = new();
+
+        internal Reservation(Instrument i, string owner, bool transmit) => (_i, Owner, _transmit) = (i, owner, transmit);
+
+        public string Owner { get; }
+        /// <summary>Cancelled by All RF Off.</summary>
+        public CancellationToken Aborted => _abort.Token;
+        public DeviceCaps Caps => _i.Caps;
+        public double? TemperatureC => _i.TemperatureC;
+        internal void Abort() => _abort.Cancel();
+
+        private T Locked<T>(Func<T> action)
+        {
+            lock (_i._hw)
+            {
+                _abort.Token.ThrowIfCancellationRequested();
+                if (_i._reservation != this) throw new InvalidOperationException("The reservation has ended.");
+                return action();
+            }
+        }
+
+        public RxConfig ConfigureRx(RxConfig r) => Locked(() => { _i._applied = null; return _i._dev.ConfigureRx(r); });
+        public SampleFrame Capture(int samples, CancellationToken ct = default) => Locked(() => _i._dev.Capture(samples, ct));
+
+        public void StartTx(TxPlan plan) => Locked(() =>
+        {
+            if (!_transmit) throw new InvalidOperationException("This reservation is receive only.");
+            _i._applied = null;
+            try { _i._dev.StartTx(plan); }
+            catch { _i.ForceOff(); throw; }
+            foreach (var ch in plan.Channels) _i._out[ch.Channel] = OutputState.On;
+            return true;
+        });
+
+        /// <summary>Always attempted, including after an abort.</summary>
+        public void AllTxOff()
+        {
+            lock (_i._hw) _i.ForceOff();
+            if (_i._out.Contains(OutputState.Unknown)) throw new IOException(_i.LastError);
+        }
+
+        public void Dispose()
+        {
+            lock (_i._hw)
+            {
+                if (_i._reservation != this) return;
+                _i.ForceOff();
+                _i._applied = null;
+                _i._reservation = null;
+            }
+        }
+    }
     public bool TxAllowed { get; }
     public CalProfile? Calibration { get; set; }
     public string LastError { get; private set; } = "";
@@ -111,6 +194,7 @@ public sealed class Instrument : IDisposable
 
     public void SetAnalyzer(Func<AnalyzerSettings, AnalyzerSettings> change)
     {
+        EnsureFree();
         lock (_state)
         {
             var n = change(_sa);
@@ -142,6 +226,7 @@ public sealed class Instrument : IDisposable
     /// <summary>One complete acquisition of the current settings.</summary>
     public AnalyzerData Acquire(CancellationToken ct = default)
     {
+        EnsureFree();
         AnalyzerSettings s; long revision;
         lock (_state) { s = _sa; revision = _revision; }
         var spectra = new Spectrum?[Caps.RxCount];
@@ -232,6 +317,7 @@ public sealed class Instrument : IDisposable
     /// <summary>Raw simultaneous samples at the current tuning, for IQ views, dual-channel results and recording.</summary>
     public SampleFrame CaptureRaw(int samples)
     {
+        EnsureFree();
         DeviceRules.Range("samples", samples, 64, 1 << 18, "");
         lock (_hw)
         {
@@ -244,6 +330,7 @@ public sealed class Instrument : IDisposable
 
     public void Run()
     {
+        EnsureFree();
         lock (_state)
         {
             if (Running) return;
@@ -276,18 +363,21 @@ public sealed class Instrument : IDisposable
 
     public void SetTxLo(double hz)
     {
+        EnsureFree();
         DeviceRules.Range("TX LO", hz, Caps.LoMinHz, Caps.LoMaxHz, "Hz");
         lock (_hw) { double old = _txLo; _txLo = hz; ReapplyOr(() => _txLo = old); }
     }
 
     public void SetTxRate(double hz)
     {
+        EnsureFree();
         DeviceRules.Range("TX rate", hz, Caps.RateMinHz, Caps.RateMaxHz, "Hz");
         lock (_hw) { double old = _txRate; _txRate = hz; ReapplyOr(() => _txRate = old); }
     }
 
     public void SetChannel(int ch, Func<GenChannel, GenChannel> change)
     {
+        EnsureFree();
         Index(ch);
         lock (_hw)
         {
@@ -303,6 +393,7 @@ public sealed class Instrument : IDisposable
 
     public void SetArbitrary(int ch, Complex[] iq)
     {
+        EnsureFree();
         Index(ch);
         lock (_hw)
         {
@@ -384,7 +475,9 @@ public sealed class Instrument : IDisposable
         Index(ch);
         lock (_hw)
         {
+            if (on) EnsureFree();
             if (!on && _out[ch] == OutputState.Off) return;
+            EnsureFree();
             if (on && !TxAllowed) throw new InvalidOperationException("Live transmission is disabled; start the host with --allow-tx.");
             if (on && _out.Contains(OutputState.Unknown)) throw new InvalidOperationException("Output state unknown; send All RF Off first.");
             var enabled = Enumerable.Range(0, _out.Length).Where(i => i == ch ? on : _out[i] == OutputState.On).ToList();
@@ -422,6 +515,7 @@ public sealed class Instrument : IDisposable
     /// <summary>Highest priority: cancels sweeps and interrupts a running acquisition between segments.</summary>
     public void AllOff()
     {
+        _reservation?.Abort();
         _sweepCts?.Cancel();
         _offRequested = true;
         lock (_hw) { _offRequested = false; ForceOff(); _applied = null; }
@@ -446,6 +540,7 @@ public sealed class Instrument : IDisposable
         Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         Index(ch);
+        EnsureFree();
         if (_sweep.Running) throw new InvalidOperationException("A sweep is already running.");
         if (points.Count == 0 || repeat is < 1 or > 1000) throw new ArgumentException("Empty list or bad repeat count.");
         double offset = _gen[ch].OffsetHz;
@@ -503,6 +598,7 @@ public sealed class Instrument : IDisposable
     /// <summary>Restores defaults. Outputs end off; nothing is ever enabled.</summary>
     public void Reset()
     {
+        EnsureFree();
         Hold();
         AllOff();
         SetAnalyzer(_ => new AnalyzerSettings { CenterHz = Math.Clamp(2_401_000_000, Caps.LoMinHz, Caps.LoMaxHz) });

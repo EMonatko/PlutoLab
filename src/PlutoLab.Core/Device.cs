@@ -38,6 +38,13 @@ public interface IPlutoDevice : IDisposable
     void AllTxOff();
 }
 
+/// <summary>Optional: a device that reports its transceiver temperature.</summary>
+public interface ITemperatureSensor
+{
+    /// <summary>Degrees Celsius, or null when the reading is not available.</summary>
+    double? TemperatureC { get; }
+}
+
 public static class DeviceRules
 {
     public static RxConfig Validate(DeviceCaps c, RxConfig r)

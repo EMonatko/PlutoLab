@@ -38,6 +38,7 @@ Stages: **NS** not started · **IP** in progress · **Impl** implemented · **Si
 | 18 | Calibrated power | IP | ✓ | ✓ | – | – | – | `CALIBRATION.md`, real profile |
 | 19 | Calibration wizard | NS | – | – | – | – | – | All |
 | C1 | IQ, phase, frequency calibration | IP | part | ✓ | – | – | – | Phase, clock, temperature |
+| C2 | Loopback self-calibration | IP | ✓ | ✓ | – | ✓ | – | Hardware run, applying the profile ([note](steps/C2.md)) |
 | 20 | Benchmarks | NS | – | – | – | – | – | All |
 | 21 | Packaging | IP | part | n/a | – | part | – | Clean-machine install, ARM64 run |
 | T1 | RF test plan | NS | – | n/a | n/a | – | – | All |

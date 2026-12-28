@@ -4,8 +4,41 @@ namespace PlutoLab.Core;
 
 public sealed record SimTone(double FrequencyHz, double Amplitude, double PhaseDeg = 0);
 
+/// <summary>
+/// Errors of a loopback path, all zero at the reference state (40 dB gain, 40 dB attenuation, 2.4 GHz, 40 °C),
+/// so they only show when a setting moves away from it.
+/// </summary>
+public sealed class SimImpairments
+{
+    public Func<double, double> RxGainErrorDb { get; init; } = _ => 0;
+    public Func<double, double> TxAttenErrorDb { get; init; } = _ => 0;
+    public Func<double, double> ResponseDb { get; init; } = _ => 0;
+    public double DriftDbPerKelvin { get; init; }
+    /// <summary>Receiver compression starts here (fraction of full scale) and saturates at twice it; 0 disables.</summary>
+    public double CompressionAt { get; init; }
+    /// <summary>Relative to the wanted tone; null leaves the product out.</summary>
+    public double? LeakageDbc { get; init; }
+    public double? ImageDbc { get; init; }
+    public double? HarmonicDbc { get; init; }
+
+    public static SimImpairments Typical() => new()
+    {
+        RxGainErrorDb = g => 0.6 * Math.Sin((g - 40) / 7),
+        TxAttenErrorDb = a => 0.4 * Math.Sin((a - 40) / 9),
+        ResponseDb = f => 1.5 * Math.Sin((f - 2.4e9) / 180e6),
+        DriftDbPerKelvin = -0.02, LeakageDbc = -40, ImageDbc = -45, HarmonicDbc = -55,
+    };
+}
+
 public sealed class SimOptions
 {
+    public SimImpairments Impairments { get; set; } = new();
+    public double TemperatureC { get; set; } = 40;
+    /// <summary>Warm-up: added to the temperature after every capture.</summary>
+    public double WarmUpPerCaptureC { get; set; }
+    /// <summary>Captures that succeed before the transport fails; negative disables.</summary>
+    public int FailAfterCaptures { get; set; } = -1;
+
     public int Seed { get; init; } = 1;
     public List<SimTone> Tones { get; } = [new(2_400_500_000, 0.25), new(2_401_800_000, 0.025)];
     public double NoiseRms { get; set; } = 3e-4;
@@ -20,8 +53,10 @@ public sealed class SimOptions
 }
 
 /// <summary>Seeded, deterministic 2T2R simulator. Everything it produces is flagged Simulated.</summary>
-public sealed class SimulatedPluto : IPlutoDevice
+public sealed class SimulatedPluto : IPlutoDevice, ITemperatureSensor
 {
+    private const double ReferenceGainDb = 40;
+    public double? TemperatureC => _o.TemperatureC;
     private readonly SimOptions _o;
     private readonly Random _rng;
     private RxConfig _rx = new(2_400_000_000, 5_000_000, 5_000_000, 30, 30);
@@ -51,12 +86,27 @@ public sealed class SimulatedPluto : IPlutoDevice
     {
         ct.ThrowIfCancellationRequested();
         if (_o.FailNextCaptures > 0) { _o.FailNextCaptures--; throw new IOException("Simulated transport fault."); }
+        if (_o.FailAfterCaptures == 0) throw new IOException("Simulated loss of communication.");
+        if (_o.FailAfterCaptures > 0) _o.FailAfterCaptures--;
+        _o.TemperatureC += _o.WarmUpPerCaptureC;
 
         var tones = new List<SimTone>(_o.Tones);
         if (_o.LoopbackLossDb is { } loss && _tx is { } tx)
             foreach (var ch in tx.Channels)
                 foreach (var t in ch.Tones)
-                    tones.Add(new SimTone(tx.LoHz + t.OffsetHz, t.Amplitude * Db.ToAmplitude(-ch.AttenDb - loss), t.PhaseDeg));
+                {
+                    var e = _o.Impairments;
+                    double f = tx.LoHz + t.OffsetHz;
+                    double db = -ch.AttenDb + e.TxAttenErrorDb(ch.AttenDb) - loss + e.ResponseDb(f)
+                                + _rx.Gain1Db - ReferenceGainDb + e.RxGainErrorDb(_rx.Gain1Db)
+                                + e.DriftDbPerKelvin * (_o.TemperatureC - 40);
+                    double a = t.Amplitude * Db.ToAmplitude(db);
+                    tones.Add(new SimTone(f, a, t.PhaseDeg));
+                    void Product(double hz, double? dbc) { if (dbc is { } d) tones.Add(new SimTone(hz, a * Db.ToAmplitude(d))); }
+                    Product(tx.LoHz, e.LeakageDbc);
+                    Product(tx.LoHz - t.OffsetHz, e.ImageDbc);
+                    Product(tx.LoHz + 2 * t.OffsetHz, e.HarmonicDbc);
+                }
 
         var data = new Complex[Caps.RxCount][];
         for (int c = 0; c < data.Length; c++) data[c] = new Complex[samples];
@@ -83,6 +133,8 @@ public sealed class SimulatedPluto : IPlutoDevice
             {
                 var z = data[c][n] + new Complex(Gauss(), Gauss()) * (_o.NoiseRms / Math.Sqrt(2));
                 if (_o.DcArtifact) z += 0.02;
+                if (_o.Impairments.CompressionAt is > 0 and var knee && z.Magnitude > knee)
+                    z *= knee * (1 + Math.Tanh((z.Magnitude - knee) / knee)) / z.Magnitude;
                 double re = Math.Clamp(z.Real, -1, 1), im = Math.Clamp(z.Imaginary, -1, 1);
                 overload |= re != z.Real || im != z.Imaginary;
                 data[c][n] = new Complex(re, im);

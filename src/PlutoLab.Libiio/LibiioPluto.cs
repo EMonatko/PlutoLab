@@ -9,8 +9,23 @@ namespace PlutoLab.Libiio;
 /// Physical Pluto / Pluto+ over libiio. Opening is read-only; attributes are written only by
 /// ConfigureRx, StartTx and AllTxOff. Channel count comes from the streaming devices, never from the model.
 /// </summary>
-public sealed unsafe class LibiioPluto : IPlutoDevice
+public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
 {
+    public double? TemperatureC
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_disposed) return null;
+                var channel = Native.iio_device_find_channel(_phy, "temp0", false);
+                if (channel == IntPtr.Zero) return null;
+                try { return Number(Read(channel, "input")) / 1000; }       // the driver reports millidegrees
+                catch (Exception e) when (e is IOException or FormatException) { return null; }
+            }
+        }
+    }
+
     private const string PhyName = "ad9361-phy", RxName = "cf-ad9361-lpc", TxName = "cf-ad9361-dds-core-lpc";
     private readonly IntPtr _ctx, _phy, _rxDev, _txDev;
     private readonly object _gate = new();

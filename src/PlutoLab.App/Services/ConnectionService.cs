@@ -51,6 +51,15 @@ public sealed class ConnectionService(IClientFactory factory) : IAsyncDisposable
         catch (Exception e) { Report("Connection: " + e.Message); return null; }
     }
 
+    /// <summary>A routine status read: errors are reported, success leaves the message line alone.</summary>
+    public async Task<string?> QueryAsync(string request)
+    {
+        if (_client is null) return null;
+        var reply = await _client.SendAsync(request);
+        if (reply.Errors.Length > 0) Report(reply.Errors[^1]);
+        return reply.Data;
+    }
+
     public async Task<bool> AllOffAsync()
     {
         try
