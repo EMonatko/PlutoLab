@@ -1,41 +1,111 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PlutoLab.App.ViewModels" xmlns:v="using:PlutoLab.App.Views"
              x:Class="PlutoLab.App.Views.AnalyzerView" x:DataType="vm:AnalyzerViewModel">
-  <DockPanel Margin="0,8">
-    <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Fields}">
-      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-      <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:EngineeringInputViewModel"><v:EngineeringNumericInput/></DataTemplate></ItemsControl.ItemTemplate>
-    </ItemsControl>
-    <ScrollViewer DockPanel.Dock="Right" Width="180" Margin="8,0,0,0">
-      <StackPanel Spacing="4">
-        <ItemsControl ItemsSource="{Binding Actions}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:ActionViewModel">
-              <Button Content="{Binding Label}" Command="{Binding Command}" HorizontalAlignment="Stretch" Margin="0,2"/>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <Button x:Name="Export" Content="Export CSV…" HorizontalAlignment="Stretch"/>
+  <UserControl.Styles>
+    <Style Selector="Expander">
+      <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="8,6"/>
+    </Style>
+    <Style Selector="Expander /template/ ToggleButton#ExpanderHeader"><Setter Property="MinHeight" Value="30"/></Style>
+    <Style Selector="ScrollViewer#Sidebar v|EngineeringNumericInput"><Setter Property="Margin" Value="0,0,-12,0"/></Style>
+    <Style Selector="Button.key"><Setter Property="Margin" Value="0,0,4,4"/><Setter Property="FontSize" Value="12"/></Style>
+    <Style Selector="TextBlock.hint"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="#A5B6CA"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+  </UserControl.Styles>
+  <UserControl.Resources>
+    <DataTemplate x:Key="Key" x:DataType="vm:ActionViewModel">
+      <Button Classes="key" Content="{Binding Label}" Command="{Binding Command}"/>
+    </DataTemplate>
+  </UserControl.Resources>
+  <DockPanel Margin="0,6">
+    <Border DockPanel.Dock="Top" Background="#152235" CornerRadius="3" Padding="8,3">
+      <DockPanel>
+        <CheckBox x:Name="SidebarToggle" DockPanel.Dock="Right" Content="Controls (F9)" IsChecked="True" FontSize="12" MinHeight="0"/>
+        <TextBlock Text="{Binding StatusFlags}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
+                   Foreground="#DCE8F5" Classes.warn="{Binding HasWarning}">
+          <TextBlock.Styles><Style Selector="TextBlock.warn"><Setter Property="Foreground" Value="#FF7887"/></Style></TextBlock.Styles>
+        </TextBlock>
+      </DockPanel>
+    </Border>
+    <ScrollViewer x:Name="Sidebar" DockPanel.Dock="Right" Width="284" Margin="8,6,0,0" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="3" Margin="0,0,10,0">
+        <StackPanel Orientation="Horizontal">
+          <ItemsControl ItemsSource="{Binding SweepActions}" ItemTemplate="{StaticResource Key}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          </ItemsControl>
+        </StackPanel>
+        <ComboBox ItemsSource="{Binding DisplayModes}" SelectedItem="{Binding Display}" HorizontalAlignment="Stretch" AutomationProperties.Name="Display mode"/>
+        <Expander Header="Frequency" IsExpanded="True">
+          <StackPanel>
+            <v:EngineeringNumericInput DataContext="{Binding Center}"/>
+            <v:EngineeringNumericInput DataContext="{Binding Span}"/>
+            <v:EngineeringNumericInput DataContext="{Binding Start}"/>
+            <v:EngineeringNumericInput DataContext="{Binding Stop}"/>
+          </StackPanel>
+        </Expander>
+        <Expander Header="Amplitude" IsExpanded="True">
+          <StackPanel>
+            <v:EngineeringNumericInput DataContext="{Binding RefLevel}"/>
+            <v:EngineeringNumericInput DataContext="{Binding Scale}"/>
+            <v:EngineeringNumericInput DataContext="{Binding Gain}"/>
+            <TextBlock Classes="hint" Text="This receiver has no input attenuator; protect it externally."/>
+          </StackPanel>
+        </Expander>
+        <Expander Header="Bandwidth">
+          <StackPanel>
+            <v:EngineeringNumericInput DataContext="{Binding Rbw}"/>
+            <v:EngineeringNumericInput DataContext="{Binding Vbw}"/>
+            <TextBlock Classes="hint" Text="FFT window"/>
+            <ComboBox ItemsSource="{Binding Windows}" SelectedIndex="{Binding WindowIndex}" HorizontalAlignment="Stretch" AutomationProperties.Name="FFT window"/>
+          </StackPanel>
+        </Expander>
+        <Expander Header="Sweep">
+          <TextBlock Classes="hint" Text="{Binding SweepText}"/>
+        </Expander>
+        <Expander Header="Trace">
+          <ItemsControl ItemsSource="{Binding TraceActions}" ItemTemplate="{StaticResource Key}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          </ItemsControl>
+        </Expander>
+        <Expander Header="Detector">
+          <ComboBox ItemsSource="{Binding Detectors}" SelectedIndex="{Binding DetectorIndex}" HorizontalAlignment="Stretch" AutomationProperties.Name="Detector"/>
+        </Expander>
+        <Expander Header="Markers" IsExpanded="True">
+          <StackPanel Spacing="4">
+            <ItemsControl ItemsSource="{Binding MarkerActions}" ItemTemplate="{StaticResource Key}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <ComboBox ItemsSource="{Binding ChannelNumbers}" SelectedItem="{Binding ActiveChannel}" AutomationProperties.Name="Marker RX channel">
+                <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding StringFormat='RX{0}'}"/></DataTemplate></ComboBox.ItemTemplate>
+              </ComboBox>
+              <CheckBox Content="Cursor lines" IsChecked="{Binding CursorLines}" FontSize="12"/>
+            </StackPanel>
+          </StackPanel>
+        </Expander>
+        <Expander Header="Measurements">
+          <StackPanel Spacing="4">
+            <v:EngineeringNumericInput DataContext="{Binding ChannelBandwidth}"/>
+            <Button Classes="key" Content="Channel power" Command="{Binding MeasureChannelPowerCommand}"/>
+            <Button Classes="key" Content="Occupied bandwidth" Command="{Binding MeasureOccupiedBandwidthCommand}"/>
+            <TextBlock Classes="hint" Text="{Binding Measurement}"/>
+          </StackPanel>
+        </Expander>
+        <Expander Header="Display">
+          <StackPanel Spacing="4">
+            <Button x:Name="Export" Classes="key" Content="Export trace CSV…"/>
+            <TextBlock Classes="hint" Text="F9 controls · F10 graph only · F11 full screen · F12 all RF off · ←/→ move marker"/>
+          </StackPanel>
+        </Expander>
+        <Expander Header="Trigger">
+          <TextBlock Classes="hint" Text="Not supported: this backend acquires free-running only."/>
+        </Expander>
+        <Expander Header="Calibration">
+          <TextBlock Classes="hint" Text="{Binding CalibrationText}"/>
+        </Expander>
       </StackPanel>
     </ScrollViewer>
-    <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
-      <WrapPanel>
-        <TextBlock Text="{Binding MarkerText}" FontSize="16" VerticalAlignment="Center" MinWidth="300" Margin="0,0,8,4"/>
-        <ItemsControl ItemsSource="{Binding MarkerActions}">
-          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:ActionViewModel">
-              <Button Content="{Binding Label}" Command="{Binding Command}" FontSize="12" Margin="0,0,4,4"/>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <ComboBox ItemsSource="{Binding ChannelNumbers}" SelectedItem="{Binding ActiveChannel}" FontSize="12" Margin="0,0,8,4"
-                  AutomationProperties.Name="Marker RX channel">
-          <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding StringFormat='RX{0}'}"/></DataTemplate></ComboBox.ItemTemplate>
-        </ComboBox>
-        <CheckBox Content="Cursor lines" IsChecked="{Binding CursorLines}" FontSize="12"/>
-      </WrapPanel>
-      <ListBox ItemsSource="{Binding Markers}" SelectedItem="{Binding SelectedRow}" MaxHeight="124"
+    <StackPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+      <TextBlock Text="{Binding MarkerText}" FontSize="16"/>
+      <ListBox x:Name="MarkerTable" ItemsSource="{Binding Markers}" SelectedItem="{Binding SelectedRow}" MaxHeight="124"
                IsVisible="{Binding Markers.Count}" AutomationProperties.Name="Marker table">
         <ListBox.Styles>
           <Style Selector="ListBoxItem"><Setter Property="Padding" Value="6,0"/><Setter Property="MinHeight" Value="24"/></Style>
@@ -53,11 +123,11 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
-      <TextBlock Text="{Binding Info}" FontSize="12" Foreground="#A5B6CA" TextWrapping="Wrap"/>
+      <TextBlock Text="{Binding Info}" FontSize="11" Foreground="#A5B6CA" TextWrapping="Wrap"/>
     </StackPanel>
-    <Grid x:Name="Graphs" RowDefinitions="*,Auto,*">
+    <Grid x:Name="Graphs" Margin="0,6,0,0" RowDefinitions="*,Auto,0">
       <v:SpectrumPlot x:Name="Plot" Frame="{Binding Frame}" IsVisible="{Binding ShowPlot}" MinHeight="120" AutomationProperties.Name="Spectrum"/>
-      <GridSplitter Grid.Row="1" Height="5" Background="#294154" ResizeDirection="Rows"/>
+      <GridSplitter x:Name="Splitter" Grid.Row="1" Height="5" IsVisible="False" Background="#294154" ResizeDirection="Rows"/>
       <Border Grid.Row="2" IsVisible="{Binding ShowWaterfall}">
       <DockPanel DataContext="{Binding Waterfall}" x:DataType="vm:WaterfallViewModel">
         <WrapPanel DockPanel.Dock="Top">

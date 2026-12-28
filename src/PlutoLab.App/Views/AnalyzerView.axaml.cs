@@ -21,6 +21,7 @@ public partial class AnalyzerView : UserControl
         {
             if (DataContext is AnalyzerViewModel vm) vm.Waterfall.Channel = WaterfallChannel.SelectedIndex + 1;
         };
+        SidebarToggle.IsCheckedChanged += (_, _) => Sidebar.IsVisible = SidebarToggle.IsChecked == true;
         DataContextChanged += (_, _) =>
         {
             if (DataContext is AnalyzerViewModel vm) vm.PropertyChanged += (_, e) =>
@@ -30,10 +31,21 @@ public partial class AnalyzerView : UserControl
         };
     }
 
+    public void ToggleControls() => SidebarToggle.IsChecked = SidebarToggle.IsChecked != true;
+
+    /// <summary>Graph only: hides the controls, the marker table and the readouts.</summary>
+    public void ToggleGraphOnly()
+    {
+        bool only = MarkerTable.Parent is Control { IsVisible: true };
+        ((Control)MarkerTable.Parent!).IsVisible = !only;
+        SidebarToggle.IsChecked = !only;
+    }
+
     /// <summary>A hidden graph gives its row away; both visible share it and the splitter moves the border.</summary>
     private void Arrange(AnalyzerViewModel vm)
     {
         Graphs.RowDefinitions[0].Height = vm.ShowPlot ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        Splitter.IsVisible = vm.ShowPlot && vm.ShowWaterfall;
         Graphs.RowDefinitions[2].Height = vm.ShowWaterfall ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
     }
 

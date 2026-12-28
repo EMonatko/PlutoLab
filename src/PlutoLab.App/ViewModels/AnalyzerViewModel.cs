@@ -24,7 +24,9 @@ public sealed record PlotNote(double X, double Y, string Text);
 public sealed partial class AnalyzerViewModel : ObservableObject
 {
     private readonly ConnectionService _connection;
-    private readonly EngineeringInputViewModel _center, _span, _ref, _scale, _rbw, _vbw, _gain;
+    private readonly EngineeringInputViewModel _center, _span, _start, _stop, _points, _ref, _scale, _rbw, _vbw, _gain;
+    private double _channelBandwidth = 1e6;
+    private readonly Queue<long> _frames = new();
     private Snapshot? _last;
     private int _view;                          // 0 both, 1 RX1, 2 RX2
     private readonly HashSet<int> _hidden = [];
@@ -104,12 +106,19 @@ public sealed partial class AnalyzerViewModel : ObservableObject
                 await Sa($"INP1:GAIN {N(v)}");
                 if (_last?.Caps.RxCount > 1) await Sa($"INP2:GAIN {N(v)}");
             });
-        Fields = [_center, _span, _ref, _scale, _rbw, _vbw, _gain];
+        _start = new("Start", "Left edge of the display.", Quantity.Frequency, v => Sa($"FREQ:STAR {N(v)}"));
+        _stop = new("Stop", "Right edge of the display.", Quantity.Frequency, v => Sa($"FREQ:STOP {N(v)}"));
+        _points = new("Display points", "Trace points sent to the screen and to TRACe:DATA?.", Quantity.Frequency, _ => Task.CompletedTask);
+        ChannelBandwidth = new("Channel bandwidth", "Width integrated around the center frequency.", Quantity.Frequency,
+            v => { _channelBandwidth = v; return Task.CompletedTask; });
+        ChannelBandwidth.Update(_channelBandwidth, new Limits(1000, 100e6, 1, 100e3));
+        Fields = [_center, _span, _start, _stop, _ref, _scale, _rbw, _vbw, _gain];
         Actions =
         [
             new("Run", () => Sa("INIT:CONT ON")), new("Single", () => Sa("INIT")), new("Hold", () => Sa("INIT:CONT OFF")),
             new("Clear / write", () => Sa("TRAC:TYPE WRIT")), new("Max hold", () => Sa("TRAC:TYPE MAXH")),
             new("Average", () => Sa("TRAC:TYPE AVER")),
+            new("Min hold", () => Sa("TRAC:TYPE MINH")),
             new("RX1 / RX2 / both", () => { _view = (_view + 1) % 3; return Task.CompletedTask; }),
         ];
         MarkerActions =
@@ -125,6 +134,82 @@ public sealed partial class AnalyzerViewModel : ObservableObject
     }
 
     public IReadOnlyList<EngineeringInputViewModel> Fields { get; }
+    public EngineeringInputViewModel Center => _center;
+    public EngineeringInputViewModel Span => _span;
+    public EngineeringInputViewModel Start => _start;
+    public EngineeringInputViewModel Stop => _stop;
+    public EngineeringInputViewModel RefLevel => _ref;
+    public EngineeringInputViewModel Scale => _scale;
+    public EngineeringInputViewModel Rbw => _rbw;
+    public EngineeringInputViewModel Vbw => _vbw;
+    public EngineeringInputViewModel Gain => _gain;
+    public EngineeringInputViewModel ChannelBandwidth { get; }
+    public IEnumerable<ActionViewModel> SweepActions => Actions.Where(a => a.Label is "Run" or "Single" or "Hold");
+    public IEnumerable<ActionViewModel> TraceActions => Actions.Where(a => a.Label is "Clear / write" or "Max hold" or "Min hold" or "Average" or "RX1 / RX2 / both");
+
+    public IReadOnlyList<string> Windows { get; } = ["Rectangular", "Hann", "Blackman-Harris", "Flat top"];
+    public IReadOnlyList<string> Detectors { get; } = ["Positive peak", "Negative peak", "Sample", "RMS"];
+    private static readonly string[] WindowCommands = ["RECT", "HANN", "BHAR", "FLAT"], DetectorCommands = ["POS", "NEG", "SAMP", "RMS"];
+    [ObservableProperty] private int _windowIndex = 1;
+    [ObservableProperty] private int _detectorIndex;
+    [ObservableProperty] private string _sweepText = "—";
+    [ObservableProperty] private string _calibrationText = "Uncalibrated: levels are dBFS";
+    [ObservableProperty] private string _measurement = "";
+    [ObservableProperty] private string _statusFlags = "";
+    [ObservableProperty] private bool _hasWarning;
+
+    partial void OnWindowIndexChanged(int value) { if (!_refreshing && value >= 0) _ = Sa("PLUT:WIND " + WindowCommands[value]); }
+    partial void OnDetectorIndexChanged(int value) { if (!_refreshing && value >= 0) _ = Sa("DET " + DetectorCommands[value]); }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private async Task MeasureChannelPower()
+    {
+        var text = await _connection.SendAsync("SA PLUT:MEAS:CHP? " + N(_channelBandwidth));
+        var unit = "dBFS (not calibrated)";
+        Measurement = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v < 9e37
+            ? $"Channel power {v:0.00} {unit} in {Units.Hz(_channelBandwidth)}"
+            : "Channel power is not valid: the channel is outside the span, or the input clips.";
+    }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private async Task MeasureOccupiedBandwidth()
+    {
+        var text = await _connection.SendAsync("SA PLUT:MEAS:OBW?");
+        Measurement = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v < 9e37
+            ? $"Occupied bandwidth (99 %) {Units.Hz(v)}" : "Occupied bandwidth is not valid for this trace.";
+    }
+
+    private void UpdateStatus(Snapshot s)
+    {
+        var a = s.Analyzer;
+        _refreshing = true;
+        WindowIndex = a.Window switch { WindowKind.Rectangular => 0, WindowKind.BlackmanHarris => 2, WindowKind.FlatTop => 3, _ => 1 };
+        DetectorIndex = a.Detector switch { Detector.NegativePeak => 1, Detector.Sample => 2, Detector.Rms => 3, _ => 0 };
+        _refreshing = false;
+        _start.Update(a.StartHz, new Limits(Math.Max(0, s.Caps.LoMinHz - 25e6), a.StopHz - 1000, 1, _span.Value > 0 ? Math.Max(1, a.SpanHz / 10) : 1e6));
+        _stop.Update(a.StopHz, new Limits(a.StartHz + 1000, s.Caps.LoMaxHz + 25e6, 1, Math.Max(1, a.SpanHz / 10)));
+
+        // Acquisition rate: distinct frames seen in the last two seconds.
+        long now = DateTime.UtcNow.Ticks;
+        if (s.FrameId != 0 && (_frames.Count == 0 || _frames.Last() != s.FrameId)) _frames.Enqueue(s.FrameId);
+        while (_frames.Count > 0 && now - _frames.Peek() > TimeSpan.TicksPerSecond * 2) _frames.Dequeue();
+        SweepText = s.Info is { } i ? $"Sweep time {i.SweepMs:0} ms · FFT {i.FftSize} · {a.Points} points" : "Sweep time —";
+        CalibrationText = s.Calibrated ? "Calibrated: levels are dBm at the profile's reference plane" : "Uncalibrated: levels are dBFS";
+
+        var flags = new List<string>();
+        if (s.Overload) flags.Add("ADC OVERLOAD / CLIPPING");
+        if (s.Info is { Failed: > 0 } failed) flags.Add($"{failed.Failed} SWEEP SEGMENTS FAILED");
+        if (s.Info is not null && s.AgeSeconds > 3) flags.Add("STALE");
+        HasWarning = flags.Count > 0;
+        if (s.Info is { } info)
+        {
+            flags.Add($"Sample rate {Units.Hz(info.SampleRateHz)}");
+            flags.Add($"RBW {Units.Hz(info.EnbwHz)}");
+            flags.Add($"{_frames.Count / 2.0:0.#} acquisitions/s");
+        }
+        flags.Add(s.Calibrated ? "CAL" : "UNCAL");
+        StatusFlags = string.Join("  ·  ", flags);
+    }
     public IReadOnlyList<ActionViewModel> Actions { get; }
     public IReadOnlyList<ActionViewModel> MarkerActions { get; }
     public ObservableCollection<MarkerRowViewModel> Markers { get; } = [];
@@ -258,6 +343,7 @@ public sealed partial class AnalyzerViewModel : ObservableObject
         _gain.Update(a.Gain1Db, InstrumentLimits.RxGain(s.Caps));
 
         string unit = s.Calibrated ? "dBm (cal)" : "dBFS";
+        UpdateStatus(s);
         UpdateMarkers(s, s.Calibrated ? "dBm" : "dBFS");
 
         if (s.LevelsDb is { } levels && s.FrequencyHz is { } axis)

@@ -45,6 +45,8 @@ public partial class App : Application
             window.Opened += async (_, _) =>
             {
                 await shell.Connect();
+                if (Enum.TryParse<DisplayMode>(Arg("--mode"), true, out var mode))
+                    shell.Analyzer.Display = AnalyzerViewModel.Modes.Single(m => m.Mode == mode);
                 if (shot is null) return;
                 await services.GetRequiredService<ConnectionService>().SendAsync("SA INIT:CONT ON");
                 foreach (var marker in new[] { "MARK1:MAX", "MARK2:TRAC 2", "MARK2:MAX:NEXT", "MARK3:STAT ON" })

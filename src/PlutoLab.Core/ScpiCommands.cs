@@ -201,6 +201,9 @@ public sealed partial class ScpiSession
         Cmd("FORMat:BORDer", (_, a) => { _swap = Choice(a, ("NORMal", false), ("SWAPped", true)); return null; }, (_, _) => _swap ? "SWAP" : "NORM"),
         Cmd("TRACe#:DATA", null, (n, a) => TraceData(a.Length == 1 && a[0].StartsWith("TRACE", StringComparison.OrdinalIgnoreCase) && int.TryParse(a[0][5..], out var t) ? t : n[0])),
 
+        Cmd("PLUTolab:WINDow", (_, a) => { var w = Choice(a, ("RECTangular", WindowKind.Rectangular), ("HANNing", WindowKind.Hann), ("BHARris", WindowKind.BlackmanHarris), ("FLATtop", WindowKind.FlatTop)); Sa(s => s with { Window = w }); return null; },
+            (_, _) => _i.Analyzer.Window switch { WindowKind.Rectangular => "RECT", WindowKind.BlackmanHarris => "BHAR", WindowKind.FlatTop => "FLAT", _ => "HANN" }),
+
         // PlutoLab measurement extensions
         Cmd("PLUTolab:MEASure:CHPower", null, (_, a) =>
         {

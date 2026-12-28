@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PlutoLab.App.ViewModels;
 
 namespace PlutoLab.App.Views;
@@ -20,6 +21,9 @@ public partial class MainWindow : Window
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.F11) WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
+            var analyzer = this.GetVisualDescendants().OfType<AnalyzerView>().FirstOrDefault();
+            if (e.Key == Key.F9) analyzer?.ToggleControls();
+            if (e.Key == Key.F10) { analyzer?.ToggleGraphOnly(); e.Handled = true; }
         };
     }
 
