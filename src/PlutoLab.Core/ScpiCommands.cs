@@ -11,7 +11,7 @@ public sealed partial class ScpiSession
         var list = new List<Command>
         {
             Cmd("*IDN", null, (_, _) => $"PlutoLab,{(_p == ScpiPersonality.Analyzer ? "PlutoSA" : "PlutoSG")},{_i.Caps.Serial},0.1"),
-            Cmd("*RST", (_, _) => { _i.Reset(); _markers.Clear(); _markerHz.Clear(); _markerTrace.Clear(); _delta.Clear(); _continuous = _binary = false; return null; }, null),
+            Cmd("*RST", (_, _) => { if (_p == ScpiPersonality.Analyzer) _i.ResetAnalyzer(); else _i.ResetGenerator(); _markers.Clear(); _markerHz.Clear(); _markerTrace.Clear(); _delta.Clear(); _continuous = _binary = false; return null; }, null),
             Cmd("*CLS", (_, _) => { _errors.Clear(); _esr = 0; return null; }, null),
             Cmd("*OPC", (_, _) => { _esr |= 1; return null; }, (_, _) => 1),     // commands are synchronous
             Cmd("*WAI", (_, _) => null, null),

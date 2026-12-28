@@ -34,6 +34,11 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
     private RxConfig _rx;
     private long _revision;
     private bool _txTouched, _disposed, _gainModeChanged;
+    /// <summary>The kernel keeps filled buffers: after a longer pause they hold old samples.</summary>
+    private static readonly TimeSpan StaleAfter = TimeSpan.FromMilliseconds(250);
+    private long _lastRefill;
+
+    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
     private readonly string _initialGainMode;
 
     /// <summary>The gain range follows the tuned band, so it is refreshed after every retune.</summary>
@@ -45,6 +50,8 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
         Uri = uri;
         _ctx = Native.iio_create_context_from_uri(uri);
         if (_ctx == IntPtr.Zero) throw new IOException($"No IIO context at '{uri}'.");
+        try
+        {
         Native.iio_context_set_timeout(_ctx, 3000);
         _phy = Require(Native.iio_context_find_device(_ctx, PhyName), PhyName);
         _rxDev = Require(Native.iio_context_find_device(_ctx, RxName), RxName);
@@ -60,6 +67,8 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
             lo.min, lo.max, rate.min, rate.max, bw.min, bw.max, gain.min, gain.max, -att.min);
         _rx = ReadRx();
         _initialGainMode = Read(Phy("voltage0", false), "gain_control_mode");
+        }
+        catch { Native.iio_context_destroy(_ctx); throw; }
     }
 
     public static string LibraryVersion()
@@ -72,17 +81,22 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
     /// <summary>Current RX settings as read from the device (no writes).</summary>
     public RxConfig ReadRx()
     {
+        lock (_gate)
+        {
+        ThrowIfDisposed();
         var v0 = Phy("voltage0", false);
         double g1 = Number(Read(v0, "hardwaregain"));
         double g2 = Caps.RxCount > 1 ? Number(Read(Phy("voltage1", false), "hardwaregain")) : g1;
         return new RxConfig(Number(Read(Phy("altvoltage0", true), "frequency")),
             Number(Read(v0, "sampling_frequency")), Number(Read(v0, "rf_bandwidth")), g1, g2);
+        }
     }
 
     public RxConfig ConfigureRx(RxConfig r)
     {
         lock (_gate)
         {
+            ThrowIfDisposed();
             DeviceRules.Validate(Caps with { GainMinDb = double.MinValue, GainMaxDb = double.MaxValue }, r);
             r = r with { SampleRateHz = Math.Round(r.SampleRateHz), BandwidthHz = Math.Round(r.BandwidthHz), LoHz = Math.Round(r.LoHz) };
             var v0 = Phy("voltage0", false);
@@ -113,7 +127,9 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
     {
         lock (_gate)
         {
+            ThrowIfDisposed();
             ct.ThrowIfCancellationRequested();
+            if (_rxBuf != IntPtr.Zero && System.Diagnostics.Stopwatch.GetElapsedTime(_lastRefill) > StaleAfter) DropRxBuffer();
             var chans = new IntPtr[Caps.RxCount * 2];
             for (int i = 0; i < chans.Length; i++)
             {
@@ -157,6 +173,7 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
     {
         lock (_gate)
         {
+            ThrowIfDisposed();
             DeviceRules.Validate(Caps, plan);
             foreach (var ch in plan.Channels)
                 if (ch.Iq is null && ch.Tones.Length > 2)
@@ -233,6 +250,8 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
     {
         lock (_gate)
         {
+            ThrowIfDisposed();
+            DropRxBuffer();                                   // queued samples were taken with the output on
             var errors = new List<Exception>();
             void Try(Action a) { try { a(); } catch (Exception e) { errors.Add(e); } }
             for (int c = 0; c < Caps.TxCount; c++)
@@ -306,6 +325,7 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
     {
         nint r = Native.iio_buffer_refill(_rxBuf);
         if (r < 0) { DropRxBuffer(); throw new IOException($"RX refill failed ({r})."); }
+        _lastRefill = System.Diagnostics.Stopwatch.GetTimestamp();
     }
 
     private void DropRxBuffer()
@@ -316,12 +336,15 @@ public sealed unsafe class LibiioPluto : IPlutoDevice, ITemperatureSensor
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        if (_txTouched) { try { AllTxOff(); } catch { /* context is going away; state is unknown */ } }
-        DropRxBuffer();
-        if (_gainModeChanged) { try { Write(Phy("voltage0", false), "gain_control_mode", _initialGainMode); } catch (IOException) { } }
-        Native.iio_context_destroy(_ctx);
+        lock (_gate)                                          // never free the context under another call
+        {
+            if (_disposed) return;
+            if (_txTouched) { try { AllTxOff(); } catch { /* context is going away; state is unknown */ } }
+            DropRxBuffer();
+            if (_gainModeChanged) { try { Write(Phy("voltage0", false), "gain_control_mode", _initialGainMode); } catch (IOException) { } }
+            _disposed = true;
+            Native.iio_context_destroy(_ctx);
+        }
     }
 }
 

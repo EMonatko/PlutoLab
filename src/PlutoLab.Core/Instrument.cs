@@ -226,7 +226,10 @@ public sealed class Instrument : IDisposable
     /// <summary>One complete acquisition of the current settings.</summary>
     public AnalyzerData Acquire(CancellationToken ct = default)
     {
+        while (true)                                        // repeats only if the settings changed meanwhile
+        {
         EnsureFree();
+        ct.ThrowIfCancellationRequested();
         AnalyzerSettings s; long revision;
         lock (_state) { s = _sa; revision = _revision; }
         var spectra = new Spectrum?[Caps.RxCount];
@@ -279,7 +282,7 @@ public sealed class Instrument : IDisposable
         }
         lock (_state)
         {
-            if (revision != _revision) return Acquire(ct);        // settings changed mid-sweep: never mix
+            if (revision != _revision) continue;                  // never mix; retry without holding this lock
             double alpha = s.VbwHz > 0 ? s.VbwHz / Math.Max(1, info.EnbwHz) : 1;
             for (int c = 0; c < spectra.Length; c++)
             {
@@ -290,6 +293,7 @@ public sealed class Instrument : IDisposable
                 spectra[c] = _traces[c].Current;
             }
             return _data = new AnalyzerData(spectra, info, DateTimeOffset.UtcNow, revision, overload, Caps.Simulated) { Iq = iq };
+        }
         }
     }
 
@@ -540,6 +544,8 @@ public sealed class Instrument : IDisposable
         Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         Index(ch);
+        lock (_hw)                                          // check and start as one step
+        {
         EnsureFree();
         if (_sweep.Running) throw new InvalidOperationException("A sweep is already running.");
         if (points.Count == 0 || repeat is < 1 or > 1000) throw new ArgumentException("Empty list or bad repeat count.");
@@ -587,6 +593,7 @@ public sealed class Instrument : IDisposable
                 _sweep = new(done, _sweep.Total, missed, false, error);
             }
         });
+        }
     }
 
     public void StopSweepList()
@@ -595,13 +602,26 @@ public sealed class Instrument : IDisposable
         _sweepTask.Wait(5000);
     }
 
-    /// <summary>Restores defaults. Outputs end off; nothing is ever enabled.</summary>
+    /// <summary>Restores all defaults. Outputs end off; nothing is ever enabled.</summary>
     public void Reset()
+    {
+        ResetAnalyzer();
+        ResetGenerator();
+    }
+
+    public void ResetAnalyzer()
     {
         EnsureFree();
         Hold();
-        AllOff();
         SetAnalyzer(_ => new AnalyzerSettings { CenterHz = Math.Clamp(2_401_000_000, Caps.LoMinHz, Caps.LoMaxHz) });
+    }
+
+    /// <summary>Turns every output off and restores generator defaults.</summary>
+    public void ResetGenerator()
+    {
+        EnsureFree();
+        StopSweepList();
+        AllOff();
         lock (_hw)
         {
             for (int i = 0; i < _gen.Length; i++) { _gen[i] = new GenChannel(); _arb[i] = null; }
@@ -614,7 +634,7 @@ public sealed class Instrument : IDisposable
         Hold();
         _sweepCts?.Cancel();
         try { AllOff(); } catch (IOException) { }
-        _dev.Dispose();
+        lock (_hw) _dev.Dispose();
     }
 
     /// <summary>Lets All RF Off break into a long sweep.</summary>

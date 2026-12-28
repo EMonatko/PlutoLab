@@ -111,9 +111,11 @@ public static class Ipc
     {
         var handler = new RequestHandler(session);
         bool authorised = token is null;
-        using var reader = new StreamReader(stream, Encoding.UTF8, false, 4096, true);
+        var reader = new BoundedLines(stream, 16 * 1024);
+        using var login = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (!authorised) login.CancelAfter(TimeSpan.FromSeconds(10));      // unauthenticated clients cannot hold a slot
         await using var writer = new StreamWriter(stream, new UTF8Encoding(false), 65536, true) { AutoFlush = true };
-        while (await reader.ReadLineAsync(ct) is { } line)
+        while (await reader.ReadAsync(authorised ? ct : login.Token) is { } line)
         {
             if (line.Length > 4096) break;
             Reply reply;
@@ -126,6 +128,32 @@ public static class Ipc
             }
             else reply = authorised ? handler.Handle(line) : new(null, ["-203,\"Command protected\""]);
             await writer.WriteLineAsync(JsonSerializer.Serialize(reply).AsMemory(), ct);
+        }
+    }
+
+    /// <summary>Lines of at most <paramref name="max"/> bytes; a longer one ends the stream instead of being buffered.</summary>
+    private sealed class BoundedLines(Stream stream, int max)
+    {
+        private readonly byte[] _buffer = new byte[max];
+        private int _count;
+
+        public async Task<string?> ReadAsync(CancellationToken ct)
+        {
+            while (true)
+            {
+                int end = Array.IndexOf(_buffer, (byte)'\n', 0, _count);
+                if (end >= 0)
+                {
+                    var line = Encoding.UTF8.GetString(_buffer, 0, end).TrimEnd('\r').TrimStart('\uFEFF');
+                    _count -= end + 1;
+                    Array.Copy(_buffer, end + 1, _buffer, 0, _count);
+                    return line;
+                }
+                if (_count == _buffer.Length) return null;
+                int n = await stream.ReadAsync(_buffer.AsMemory(_count), ct);
+                if (n == 0) return null;
+                _count += n;
+            }
         }
     }
 
