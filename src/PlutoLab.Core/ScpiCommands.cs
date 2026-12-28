@@ -258,6 +258,27 @@ public sealed partial class ScpiSession
         SgNum("PLUTolab:SOURce#:MODulation:DEViation", "f", g => g.DeviationHz, (g, v) => g with { DeviationHz = v }),
         SgNum("PLUTolab:SOURce#:PULSe:PERiod", "t", g => g.PeriodS, (g, v) => g with { PeriodS = v }),
         SgNum("PLUTolab:SOURce#:PULSe:WIDTh", "t", g => g.WidthS, (g, v) => g with { WidthS = v }),
+        SgNum("PLUTolab:SOURce#:PULSe:DELay", "t", g => g.PulseDelayS, (g, v) => g with { PulseDelayS = v }),
+        SgNum("PLUTolab:SOURce#:MODulation:PHASe", "deg", g => g.PhaseDevDeg, (g, v) => g with { PhaseDevDeg = v }),
+        SgNum("PLUTolab:SOURce#:FILTer:ROLLoff", "", g => g.RollOff, (g, v) => g with { RollOff = v }),
+        SgNum("PLUTolab:SOURce#:TONE2:LEVel", "db", g => g.Tone2Db, (g, v) => g with { Tone2Db = v }),
+        SgNum("PLUTolab:SOURce#:TONE2:PHASe", "deg", g => g.Tone2PhaseDeg, (g, v) => g with { Tone2PhaseDeg = v }),
+        Cmd("PLUTolab:SOURce#:ARB:CLEar", (n, _) => { Ch(n[0]); _arbUpload.Clear(); return null; }, null),
+        Cmd("PLUTolab:SOURce#:ARB:APPend", (n, a) =>
+        {
+            Ch(n[0]);
+            if (_arbUpload.Count + a.Length > 2 * Waveforms.MaxSamples) throw new ScpiError(-223, "Waveform too long");
+            foreach (var v in a) _arbUpload.Add(Num([v]));
+            return null;
+        }, null),
+        Cmd("PLUTolab:SOURce#:ARB:COMMit", (n, _) =>
+        {
+            int count = _arbUpload.Count / 2;
+            if (_arbUpload.Count % 2 != 0 || count < 16) throw new ScpiError(-224, "Need at least 16 I,Q pairs");
+            if (_arbUpload.Any(v => Math.Abs(v) > 1)) throw new ScpiError(-222, "Samples must be within full scale");
+            _i.SetArbitrary(Ch(n[0]), Enumerable.Range(0, count).Select(k => new System.Numerics.Complex(_arbUpload[2 * k], _arbUpload[2 * k + 1])).ToArray());
+            _arbUpload.Clear(); return null;
+        }, null),
         SgNum("PLUTolab:SOURce#:SRATe", "f", g => g.SymbolRate, (g, v) => g with { SymbolRate = v }),
         SgNum("PLUTolab:SOURce#:BWIDth", "f", g => g.BandwidthHz, (g, v) => g with { BandwidthHz = v }),
         Cmd("PLUTolab:SOURce#:FUNCtion", (n, a) =>

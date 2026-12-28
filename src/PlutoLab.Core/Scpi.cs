@@ -24,6 +24,7 @@ public sealed partial class ScpiSession
     private readonly Dictionary<int, double> _markerHz = [];
     private readonly Dictionary<int, double> _delta = [];
     private bool _continuous, _binary, _swap;
+    private readonly List<double> _arbUpload = [];
 
     private double _listStart = 2_400_000_000, _listStop = 2_410_000_000, _listDwell = 100;
     private int _listPoints = 11;

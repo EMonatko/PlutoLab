@@ -45,6 +45,17 @@ public sealed record GenChannel
     public double WidthS { get; init; } = 1e-4;
     public double SymbolRate { get; init; } = 100_000;
     public double BandwidthHz { get; init; } = 500_000;    // noise / chirp
+    public double PulseDelayS { get; init; }
+    public double RollOff { get; init; } = 0.35;           // root-raised-cosine, PSK/QAM
+    public double Tone2Db { get; init; }                   // second tone relative to the first
+    public double Tone2PhaseDeg { get; init; }             // second tone relative to the first
+
+    /// <summary>The two tones share the channel amplitude, so their sum can never exceed it.</summary>
+    public TxTone[] TwoTones()
+    {
+        double a = Db.ToAmplitude(AmplitudeDbfs), r = Db.ToAmplitude(Tone2Db), first = a / (1 + r);
+        return [new(OffsetHz - SpacingHz / 2, first, PhaseDeg), new(OffsetHz + SpacingHz / 2, first * r, PhaseDeg + Tone2PhaseDeg)];
+    }
 }
 
 public sealed record SweepPoint(double FrequencyHz, double AttenDb, double DwellMs);
@@ -319,7 +330,7 @@ public sealed class Instrument : IDisposable
             TxTone[] tones = g.Kind switch
             {
                 "CW" => [new(g.OffsetHz, a, g.PhaseDeg)],
-                "TTONE" => [new(g.OffsetHz - g.SpacingHz / 2, a / 2, g.PhaseDeg), new(g.OffsetHz + g.SpacingHz / 2, a / 2, g.PhaseDeg)],
+                "TTONE" => g.TwoTones(),
                 _ => [],
             };
             Complex[]? iq = null;
@@ -342,26 +353,30 @@ public sealed class Instrument : IDisposable
     public Waveform Render(int ch)
     {
         Index(ch);
-        var g = _gen[ch];
-        double fs = _txRate, a = Db.ToAmplitude(g.AmplitudeDbfs), phase = g.PhaseDeg;
+        return Render(_gen[ch], _txRate, _arb[ch]);
+    }
+
+    /// <summary>The same calculation for the host and for a client's preview of the settings.</summary>
+    public static Waveform Render(GenChannel g, double fs, Complex[]? arbitrary = null)
+    {
+        double a = Db.ToAmplitude(g.AmplitudeDbfs), phase = g.PhaseDeg;
         const int n = 8192;
-        var w = g.Kind switch
+        return g.Kind switch
         {
             "CW" => Waveforms.Tones(fs, n, new TxTone(g.OffsetHz, a, phase)),
-            "TTONE" => Waveforms.Tones(fs, n, new(g.OffsetHz - g.SpacingHz / 2, a / 2, phase), new(g.OffsetHz + g.SpacingHz / 2, a / 2, phase)),
+            "TTONE" => Waveforms.Tones(fs, n, g.TwoTones()),
             "AM" => Waveforms.Am(fs, 1 << 16, g.OffsetHz, g.RateHz, g.Depth, a / (1 + g.Depth)),
             "FM" => Waveforms.Fm(fs, 1 << 16, g.OffsetHz, g.RateHz, g.DeviationHz, a),
             "PM" => Waveforms.Pm(fs, 1 << 16, g.OffsetHz, g.RateHz, g.PhaseDevDeg, a),
-            "PULSE" => Waveforms.Pulse(fs, g.PeriodS, g.WidthS, 0, g.OffsetHz, a),
+            "PULSE" => Waveforms.Pulse(fs, g.PeriodS, g.WidthS, g.PulseDelayS, g.OffsetHz, a),
             "MTONE" => Waveforms.Multitone(fs, n, 8, g.SpacingHz, a),
             "CHIRP" => Waveforms.Chirp(fs, n, g.OffsetHz - g.BandwidthHz / 2, g.OffsetHz + g.BandwidthHz / 2, a),
             "NOISE" => Waveforms.Noise(fs, n, a / 3, g.BandwidthHz),
-            "ARB" => Waveform.From(_arb[ch] ?? throw new InvalidOperationException("No arbitrary waveform is loaded."), fs),
+            "ARB" => Waveform.From(arbitrary ?? throw new InvalidOperationException("No arbitrary waveform is loaded."), fs),
             _ => Enum.TryParse<Modulation>(g.Kind, true, out var m)
-                ? Waveforms.Digital(m, fs, g.SymbolRate, amplitude: a, deviationHz: g.DeviationHz)
+                ? Waveforms.Digital(m, fs, g.SymbolRate, rollOff: g.RollOff, amplitude: a, deviationHz: g.DeviationHz)
                 : throw new InvalidOperationException($"Unknown waveform '{g.Kind}'."),
         };
-        return w;
     }
 
     public void SetOutput(int ch, bool on)

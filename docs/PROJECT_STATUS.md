@@ -59,7 +59,7 @@ captures after off. Run through the libiio adapter by a one-off test program, no
 | 2 | Spectrum analyzer markers | Implemented, simulation tested ([note](steps/GUI-2.md)) |
 | 3 | Display modes and waterfall | Implemented, simulation tested ([note](steps/GUI-3.md)) |
 | 4 | Analyzer control organization | Implemented, simulation tested ([note](steps/GUI-4.md)) |
-| 5 | Generator contextual controls | Not started |
-| 6 | Pulse generator and waveform previews | Not started |
+| 5 | Generator contextual controls | Implemented, simulation tested ([note](steps/GUI-5-6.md)) |
+| 6 | Pulse generator and waveform previews | Implemented, simulation tested ([note](steps/GUI-5-6.md)) |
 | 7 | Visual polish | Not started |
 | 8 | Integration testing and documentation | Not started |

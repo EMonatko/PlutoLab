@@ -1,26 +1,73 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PlutoLab.App.ViewModels" xmlns:v="using:PlutoLab.App.Views"
              x:Class="PlutoLab.App.Views.GeneratorView" x:DataType="vm:GeneratorViewModel">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.hint"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="#A5B6CA"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style Selector="TextBlock.state"><Setter Property="Foreground" Value="#7F93AB"/></Style>
+    <Style Selector="TextBlock.state.on"><Setter Property="Foreground" Value="#FF7887"/></Style>
+    <Style Selector="Border.channel"><Setter Property="Background" Value="#152235"/><Setter Property="BorderBrush" Value="#294154"/><Setter Property="BorderThickness" Value="1"/></Style>
+    <Style Selector="Border.channel.on"><Setter Property="BorderBrush" Value="#FF7887"/><Setter Property="BorderThickness" Value="3"/></Style>
+  </UserControl.Styles>
   <DockPanel Margin="0,8">
-    <v:EngineeringNumericInput DockPanel.Dock="Top" HorizontalAlignment="Left" DataContext="{Binding Lo}"/>
-    <ScrollViewer>
+    <WrapPanel DockPanel.Dock="Top">
+      <v:EngineeringNumericInput DataContext="{Binding Lo}"/>
+      <v:EngineeringNumericInput DataContext="{Binding Rate}"/>
+    </WrapPanel>
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <ItemsControl ItemsSource="{Binding Channels}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:ChannelViewModel">
-            <Border Background="#152235" BorderBrush="#294154" BorderThickness="1" CornerRadius="4" Padding="12" Margin="0,0,0,10">
+            <Border Classes="channel" Classes.on="{Binding IsOn}" CornerRadius="4" Padding="12" Margin="0,0,14,10">
               <StackPanel Spacing="6">
                 <StackPanel Orientation="Horizontal" Spacing="16">
-                  <TextBlock Text="{Binding Title}" FontSize="18" VerticalAlignment="Center"/>
-                  <TextBlock Text="{Binding State}" FontSize="24" FontWeight="Bold" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding Title}" Foreground="{Binding Color}" FontSize="20" FontWeight="Bold" VerticalAlignment="Center"/>
+                  <TextBlock Classes="state" Classes.on="{Binding IsOn}" Text="{Binding State, StringFormat='RF {0}'}" FontSize="24" FontWeight="Bold" VerticalAlignment="Center"/>
                   <Button Content="{Binding EnableText}" Command="{Binding ToggleCommand}" IsEnabled="{Binding CanEnable}"/>
                   <ComboBox ItemsSource="{Binding Kinds}" SelectedItem="{Binding Kind}" Width="130" AutomationProperties.Name="Waveform"/>
+                  <Button Tag="{Binding}" Content="Import IQ CSV…" Click="ImportClick" IsVisible="{Binding IsArbitrary}"/>
                 </StackPanel>
-                <ItemsControl ItemsSource="{Binding Fields}">
+                <ItemsControl ItemsSource="{Binding Groups}">
                   <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:EngineeringInputViewModel"><v:EngineeringNumericInput/></DataTemplate></ItemsControl.ItemTemplate>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:InputGroupViewModel">
+                      <HeaderedContentControl IsVisible="{Binding IsVisible}">
+                        <Border BorderBrush="#294154" BorderThickness="1" CornerRadius="3" Padding="8,4" Margin="0,0,8,8">
+                          <StackPanel>
+                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <ItemsControl ItemsSource="{Binding Fields}">
+                              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:EngineeringInputViewModel"><v:EngineeringNumericInput/></DataTemplate></ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Classes="hint" Text="{Binding Note}" IsVisible="{Binding HasNote}" MaxWidth="480"/>
+                          </StackPanel>
+                        </Border>
+                      </HeaderedContentControl>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock Text="{Binding Note}" FontSize="12" Foreground="#A5B6CA" TextWrapping="Wrap"/>
-                <v:SpectrumPlot Frame="{Binding Preview}" Height="220"/>
+                <Expander Header="Sweep (single pass)">
+                  <StackPanel Spacing="4">
+                    <ItemsControl ItemsSource="{Binding SweepFields}">
+                      <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate><DataTemplate x:DataType="vm:EngineeringInputViewModel"><v:EngineeringNumericInput/></DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <CheckBox Content="Logarithmic" IsChecked="{Binding SweepLog}"/>
+                      <CheckBox Content="Downwards" IsChecked="{Binding SweepDown}"/>
+                      <Button Content="Run sweep (turns RF on)" Command="{Binding RunSweepCommand}" IsEnabled="{Binding CanEnable}"/>
+                      <Button Content="Stop sweep" Command="{Binding StopSweepCommand}"/>
+                      <TextBlock Text="{Binding SweepStatus}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Classes="hint" Text="Continuous sweep and external or software trigger are not supported."/>
+                  </StackPanel>
+                </Expander>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="Preview" VerticalAlignment="Center"/>
+                  <ComboBox ItemsSource="{Binding PreviewModes}" SelectedItem="{Binding PreviewMode}" Width="150" AutomationProperties.Name="Preview mode"/>
+                </StackPanel>
+                <TextBlock Classes="hint" Text="{Binding Note}"/>
+                <TextBlock Text="{Binding Warning}" Foreground="#FFD180" FontSize="12" TextWrapping="Wrap"/>
+                <v:SpectrumPlot Frame="{Binding Preview}" Height="230"/>
               </StackPanel>
             </Border>
           </DataTemplate>
